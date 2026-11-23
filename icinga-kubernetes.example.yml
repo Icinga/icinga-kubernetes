@@ -113,6 +113,12 @@ data:
       # Prometheus server URL.
     #  url: http://localhost:9090
 
+      # Bearer token for authenticating with Prometheus.
+    #  token: token
+
+      # Path to a file containing the bearer token for authenticating with Prometheus.
+    #  token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+
 ---
 apiVersion: v1
 kind: Pod
