@@ -357,7 +357,17 @@ func (c *Controller) eventHandler(queue workqueue.TypedRateLimitingInterface[KCh
 				c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeUpsert)), logging.Error(err))
 			}
 		},
-		UpdateFunc: func(_, obj any) {
+		UpdateFunc: func(oldObj, obj any) {
+			// A resource deleted and recreated under the same name may be reported as
+			// an update, e.g. after a relist. Its update queues an upsert, but the
+			// delete for the old UID is queued first, so the stale rows of the old
+			// resource do not stay in the database.
+			if uidChanged(oldObj, obj) {
+				if err := c.enqueue(queue, KChangeDelete, oldObj, cache.MetaNamespaceKeyFunc); err != nil {
+					c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeDelete)), logging.Error(err))
+				}
+			}
+
 			if err := c.enqueue(queue, KChangeUpsert, obj, cache.MetaNamespaceKeyFunc); err != nil {
 				c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeUpsert)), logging.Error(err))
 			}
@@ -368,6 +378,21 @@ func (c *Controller) eventHandler(queue workqueue.TypedRateLimitingInterface[KCh
 			}
 		},
 	}
+}
+
+// uidChanged reports whether oldObj and newObj are objects with different UIDs.
+func uidChanged(oldObj, newObj any) bool {
+	o, ok := oldObj.(kmetav1.Object)
+	if !ok {
+		return false
+	}
+
+	n, ok := newObj.(kmetav1.Object)
+	if !ok {
+		return false
+	}
+
+	return o.GetUID() != n.GetUID()
 }
 
 // runWorker calls processNextChange to process the next change from queue.
