@@ -1,48 +1,15 @@
 package schema
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"strings"
-	"sync"
-	"time"
-	"unicode/utf8"
 
-	"github.com/go-co-op/gocron"
-	"github.com/icinga/icinga-go-library/com"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/types"
-	"github.com/icinga/icinga-kubernetes/internal/cluster"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
-	"golang.org/x/sync/errgroup"
 	kcorev1 "k8s.io/api/core/v1"
-	"k8s.io/client-go/kubernetes"
-)
-
-var (
-	scheduler = gocron.NewScheduler(time.UTC)
-
-	containerLogs   = make(map[string]ContainerLog)
-	containerLogsMu sync.Mutex
-
-	// deletedPodIds maps the IDs of deleted pods to when SyncContainers
-	// processed their deletion. Only the SyncContainers loop accesses it.
-	deletedPodIds = make(map[string]time.Time)
 )
 
 const (
-	MaxConcurrentJobs int = 60
-	ScheduleInterval      = 5 * time.Minute
-	MaxLogLength          = 1<<16 - 1
-
-	// DeletedPodIdsTTL is how long SyncContainers remembers a deleted pod. Late
-	// upserts trail the deletion by the time a pending upsert batch takes to
-	// reach the database, so this leaves a wide margin while keeping the memory
-	// bounded by the pods deleted within that time.
-	DeletedPodIdsTTL = 10 * time.Minute
-
 	PodInitializing   = "PodInitializing" // https://github.com/kubernetes/kubernetes/blob/v1.30.1/pkg/kubelet/kubelet_pods.go#L80
 	ContainerCreating = "ContainerCreating"
 
@@ -283,36 +250,6 @@ func (cl *ContainerLog) Upsert() any {
 	return cl.ContainerLogMeta
 }
 
-// syncContainerLogs fetches the logs from the kubernetes API for the given
-// container and syncs to the database.
-func (cl *ContainerLog) syncContainerLogs(ctx context.Context, clientset *kubernetes.Clientset, db *kdatabase.DB) error {
-	logOptions := &kcorev1.PodLogOptions{Container: cl.ContainerName}
-	if !cl.LastUpdate.Time().IsZero() {
-		sinceSeconds := int64(time.Since(cl.LastUpdate.Time()).Seconds())
-		logOptions.SinceSeconds = &sinceSeconds
-	}
-
-	req := clientset.CoreV1().Pods(cl.Namespace).GetLogs(cl.PodName, logOptions)
-	body, err := req.Stream(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = body.Close() }()
-
-	logs, err := io.ReadAll(body)
-	if err != nil || len(logs) == 0 {
-		return err
-	}
-
-	cl.LastUpdate = types.UnixMilli(time.Now())
-	cl.Logs = truncate(cl.Logs+string(logs), MaxLogLength)
-	entities := make(chan database.Entity, 1)
-	entities <- cl
-	close(entities)
-
-	return db.UpsertStreamed(ctx, entities)
-}
-
 func GetContainerState(container kcorev1.Container, status kcorev1.ContainerStatus) (IcingaState, string) {
 	if status.State.Terminated != nil {
 		// TODO(el): Check.
@@ -456,198 +393,6 @@ func GetContainerState(container kcorev1.Container, status kcorev1.ContainerStat
 	return Unknown, fmt.Sprintf(
 		"Container %s is unknown as its state could not be obtained: %s.",
 		container.Name, reason)
-}
-
-// SyncContainers consumes from the `upsertPods` and `deletePods` chans
-// concurrently and schedules a job for each of the containers (drawn from
-// `upsertPods`) that periodically syncs the container logs with the database.
-// When pods are deleted, matching log jobs are stopped and cached logs are
-// evicted. Their container rows stay until the soft-deleted pod is purged.
-func SyncContainers(
-	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, upsertPods <-chan database.Entity, deletePods <-chan any,
-) {
-	type containerFingerprint struct {
-		Uuid    types.UUID
-		PodUuid types.UUID
-	}
-
-	// Fetch all container logs from the database
-	err := make(chan error, 1)
-	err <- warmup(ctx, db)
-	close(err)
-	com.ErrgroupReceive(g, err)
-
-	g.Go(func() error {
-		scheduler.SetMaxConcurrentJobs(MaxConcurrentJobs, gocron.WaitMode)
-		scheduler.TagsUnique()
-
-		scheduler.StartAsync()
-		defer scheduler.Stop()
-
-		query := db.BuildSelectStmt(&Container{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid`
-
-		// Sweep every minute. This way a pod lasts at most a minute longer than DeletedPodIdsTTL.
-		sweep := time.NewTicker(time.Minute)
-		defer sweep.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case now := <-sweep.C:
-				for id, deleted := range deletedPodIds {
-					if now.Sub(deleted) > DeletedPodIdsTTL {
-						delete(deletedPodIds, id)
-					}
-				}
-			case podUuid, ok := <-deletePods:
-				if !ok {
-					return nil
-				}
-
-				meta := &containerFingerprint{PodUuid: podUuid.(types.UUID)}
-				if _, ok := deletedPodIds[meta.PodUuid.String()]; ok {
-					// The controller deletes a pod once for each of its events
-					// still queued after the pod is gone, so the same pod ID may
-					// arrive here more than once.
-					break
-				}
-				deletedPodIds[meta.PodUuid.String()] = time.Now()
-
-				entities, errs := db.YieldAll(ctx, func() database.Entity { return &Container{} }, query, meta)
-				com.ErrgroupReceive(g, errs)
-
-				g.Go(func() error {
-					for {
-						select {
-						case <-ctx.Done():
-							return ctx.Err()
-						case e, ok := <-entities:
-							if !ok {
-								return nil
-							}
-
-							container := e.(*Container)
-
-							if err := scheduler.RemoveByTag(container.Uuid.String()); err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
-								return err
-							}
-
-							containerLogsMu.Lock()
-							delete(containerLogs, container.Uuid.String())
-							containerLogsMu.Unlock()
-						}
-					}
-				})
-			case e, ok := <-upsertPods:
-				if !ok {
-					return nil
-				}
-
-				pod := e.(*Pod)
-
-				// A late upsert may finish after logical deletion. Ignore it so
-				// that log collection does not restart for the deleted pod.
-				if _, ok := deletedPodIds[pod.Uuid.String()]; ok {
-					continue
-				}
-
-				for _, container := range pod.Containers {
-					_, err := scheduler.FindJobsByTag(container.Uuid.String())
-					if err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
-						return err
-					}
-
-					if container.Started.Bool && err != nil {
-						containerLog := &ContainerLog{
-							ContainerUuid: container.Uuid,
-							PodUuid:       container.PodUuid,
-							ContainerName: container.Name,
-							Namespace:     pod.Namespace,
-							PodName:       pod.Name,
-						}
-
-						containerLogsMu.Lock()
-						if cl, ok := containerLogs[container.Uuid.String()]; ok {
-							containerLog.Logs = truncate(cl.Logs, MaxLogLength)
-						}
-						containerLogsMu.Unlock()
-
-						scheduler.Every(ScheduleInterval.String()).Tag(container.Uuid.String())
-						if _, err := scheduler.Do(containerLog.syncContainerLogs, ctx, pod.factory.clientset, db); err != nil {
-							return err
-						}
-					} else if err == nil {
-						if err := scheduler.RemoveByTag(container.Uuid.String()); err != nil {
-							return err
-						}
-
-						containerLogsMu.Lock()
-						delete(containerLogs, container.Uuid.String())
-						containerLogsMu.Unlock()
-					}
-				}
-			}
-		}
-	})
-}
-
-// warmup fetches the container logs of the current cluster's pods from the
-// database and caches them in the containerLogs variable.
-func warmup(ctx context.Context, db *kdatabase.DB) error {
-	g, ctx := errgroup.WithContext(ctx)
-
-	meta := struct{ ClusterUuid types.UUID }{ClusterUuid: cluster.ClusterUuidFromContext(ctx)}
-	query := db.BuildSelectStmt(ContainerLog{}, ContainerLog{}) +
-		` WHERE "pod_uuid" IN (SELECT "uuid" FROM "pod" WHERE "cluster_uuid" = :cluster_uuid AND "deleted" IS NULL)`
-
-	entities, errs := db.YieldAll(ctx, func() database.Entity { return &ContainerLog{} }, query, meta)
-	com.ErrgroupReceive(g, errs)
-
-	g.Go(func() error {
-		containerLogsMu.Lock()
-		defer containerLogsMu.Unlock()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case e, ok := <-entities:
-				if !ok {
-					return nil
-				}
-
-				containerLog := e.(*ContainerLog)
-				containerLogs[containerLog.ContainerUuid.String()] = *containerLog
-			}
-		}
-	})
-
-	return g.Wait()
-}
-
-// truncate truncates a UTF-8 string from the front to ensure it does not
-// exceed the given byte length. It also removes content before the first
-// newline character if one is found in the truncated string.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-
-	i := len(s) - n
-
-	// Avoid splitting a UTF-8 character.
-	for i < len(s) && !utf8.RuneStart(s[i]) {
-		i++
-	}
-
-	truncated := s[i:]
-	if newline := strings.IndexByte(truncated, '\n'); newline != -1 {
-		// Remove content before the newline and the newline character itself.
-		truncated = truncated[newline+1:]
-	}
-
-	return truncated
 }
 
 // Assert that the Container type satisfies the interface compliance.

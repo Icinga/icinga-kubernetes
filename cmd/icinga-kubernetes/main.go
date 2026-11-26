@@ -362,10 +362,11 @@ func main() {
 
 	wg.Add(1)
 	g.Go(func() error {
-		schema.SyncContainers(
+		sync.SyncContainers(
 			ctx,
 			db,
 			g,
+			clientset,
 			cache.Multiplexers().Pods().UpsertEvents().Out(),
 			cache.Multiplexers().Pods().DeleteEvents().Out(),
 		)
