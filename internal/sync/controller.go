@@ -31,7 +31,6 @@ type Controller struct {
 	db        *kdatabase.DB
 	informers Informers
 	log       *logging.Logger
-	queue     workqueue.TypedRateLimitingInterface[KChange]
 	factory   func() schema.Resource
 	upserts   chan database.Entity
 	deletes   chan any
@@ -47,9 +46,6 @@ func NewController(db *kdatabase.DB, informers Informers, log *logging.Logger, f
 		factory:   factory,
 		upserts:   make(chan database.Entity),
 		deletes:   make(chan any),
-		queue: workqueue.NewTypedRateLimitingQueue[KChange](
-			workqueue.DefaultTypedControllerRateLimiter[KChange](),
-		),
 	}
 }
 
@@ -58,7 +54,7 @@ func NewController(db *kdatabase.DB, informers Informers, log *logging.Logger, f
 // WithNoWarmup() is given, then registers the event handlers, starts the
 // informers and waits for their caches to sync. From there it streams
 // changes from the queue into the database, and deletes the entities that
-// vanished while the daemon was not running.
+// vanished while the daemon was not running. It shuts the queue down on return.
 func (c *Controller) Run(ctx context.Context, features ...Feature) error {
 	with := NewFeatures(features...)
 
@@ -69,6 +65,13 @@ func (c *Controller) Run(ctx context.Context, features ...Feature) error {
 			return err
 		}
 	}
+
+	// Creating the queue starts background goroutines that only ShutDown()
+	// stops, so the queue is local to Run to bind its lifetime to Run.
+	queue := workqueue.NewTypedRateLimitingQueue[KChange](workqueue.DefaultTypedControllerRateLimiter[KChange]())
+
+	// Ensure the queue is shut down when Run exits.
+	defer queue.ShutDown()
 
 	// errgroup cancels its context on the first error from a group member or
 	// once Wait() returns, but the early returns below never reach Wait(). The
@@ -83,7 +86,7 @@ func (c *Controller) Run(ctx context.Context, features ...Feature) error {
 	// Unblock queue.Get() when any group member fails.
 	g.Go(func() error {
 		<-ctx.Done()
-		c.queue.ShutDown()
+		queue.ShutDown()
 
 		return nil
 	})
@@ -97,7 +100,7 @@ func (c *Controller) Run(ctx context.Context, features ...Feature) error {
 
 	// Register informers event handlers before starting the informer to ensure
 	// that we don't miss any changes that happen during the initial sync.
-	if err := c.informers.AddEventHandler(c.eventHandler()); err != nil {
+	if err := c.informers.AddEventHandler(c.eventHandler(queue)); err != nil {
 		return err
 	}
 
@@ -115,7 +118,7 @@ func (c *Controller) Run(ctx context.Context, features ...Feature) error {
 
 	g.Go(func() error {
 		// Run the worker to process events from the queue.
-		return c.runWorker(ctx)
+		return c.runWorker(ctx, queue)
 	})
 
 	if !with.NoDelete() {
@@ -311,8 +314,10 @@ func (c *Controller) vanished(entities []kmetav1.Object) ([]any, error) {
 }
 
 // enqueue takes an object and creates a KChange out of it which is then added
-// to the queue. It generates a key for the object with the given keyFunc.
-func (c *Controller) enqueue(changeType KChangeType, obj any, keyFunc cache.KeyFunc) error {
+// to queue. It generates a key for the object with the given keyFunc.
+func (c *Controller) enqueue(
+	queue workqueue.TypedRateLimitingInterface[KChange], changeType KChangeType, obj any, keyFunc cache.KeyFunc,
+) error {
 	var kobj kmetav1.Object
 
 	switch t := obj.(type) {
@@ -335,7 +340,7 @@ func (c *Controller) enqueue(changeType KChangeType, obj any, keyFunc cache.KeyF
 
 	change := NewKChange(changeType, schema.EnsureUUID(kobj.GetUID()), kkey)
 
-	c.queue.Add(change)
+	queue.Add(change)
 
 	c.log.Debugw("Added change to queue", zap.Inline(change))
 
@@ -343,31 +348,32 @@ func (c *Controller) enqueue(changeType KChangeType, obj any, keyFunc cache.KeyF
 }
 
 // eventHandler returns a cache.ResourceEventHandler that will be called when
-// objects are added, updated, or deleted from the informer's store.
-func (c *Controller) eventHandler() cache.ResourceEventHandler {
+// objects are added, updated, or deleted from the informer's store. It adds
+// the changes to queue.
+func (c *Controller) eventHandler(queue workqueue.TypedRateLimitingInterface[KChange]) cache.ResourceEventHandler {
 	return cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj any) {
-			if err := c.enqueue(KChangeUpsert, obj, cache.MetaNamespaceKeyFunc); err != nil {
+			if err := c.enqueue(queue, KChangeUpsert, obj, cache.MetaNamespaceKeyFunc); err != nil {
 				c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeUpsert)), logging.Error(err))
 			}
 		},
 		UpdateFunc: func(_, obj any) {
-			if err := c.enqueue(KChangeUpsert, obj, cache.MetaNamespaceKeyFunc); err != nil {
+			if err := c.enqueue(queue, KChangeUpsert, obj, cache.MetaNamespaceKeyFunc); err != nil {
 				c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeUpsert)), logging.Error(err))
 			}
 		},
 		DeleteFunc: func(obj any) {
-			if err := c.enqueue(KChangeDelete, obj, cache.DeletionHandlingMetaNamespaceKeyFunc); err != nil {
+			if err := c.enqueue(queue, KChangeDelete, obj, cache.DeletionHandlingMetaNamespaceKeyFunc); err != nil {
 				c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeDelete)), logging.Error(err))
 			}
 		},
 	}
 }
 
-// runWorker calls processNextChange to process the next change from the queue.
-func (c *Controller) runWorker(ctx context.Context) error {
+// runWorker calls processNextChange to process the next change from queue.
+func (c *Controller) runWorker(ctx context.Context, queue workqueue.TypedRateLimitingInterface[KChange]) error {
 	for {
-		if err := c.processNextChange(ctx); err != nil {
+		if err := c.processNextChange(ctx, queue); err != nil {
 			if errors.Is(err, errShutdown) {
 				return ctx.Err()
 			}
@@ -377,36 +383,36 @@ func (c *Controller) runWorker(ctx context.Context) error {
 	}
 }
 
-// processNextChange takes the next change from the queue and hands it to
-// processChange. It returns errShutdown once the queue is shut down, and
+// processNextChange takes the next change from queue and hands it to
+// processChange. It returns errShutdown once queue is shut down, and
 // nil after processing a change, so that runWorker can call it in a loop.
 //
 // Note that queue.Get() does not observe ctx: cancellation only unblocks it
 // through the error group in Run that shuts the queue down. ctx does abort
 // a change waiting to be sent to an output channel, which returns ctx.Err().
-func (c *Controller) processNextChange(ctx context.Context) error {
+func (c *Controller) processNextChange(ctx context.Context, queue workqueue.TypedRateLimitingInterface[KChange]) error {
 	// Set item to processing state.
-	change, shutdown := c.queue.Get()
+	change, shutdown := queue.Get()
 	if shutdown {
 		return errShutdown
 	}
 
 	// Must be called after queue.Get() to remove item from processing state.
-	defer c.queue.Done(change)
+	defer queue.Done(change)
 
 	obj, exists, err := c.informers.GetByKey(change.KKey())
 	if err != nil {
-		if c.queue.NumRequeues(change) < numRequeues {
+		if queue.NumRequeues(change) < numRequeues {
 			// Requeue the change if an error occurred while fetching the
 			// key from the store and the number of requeues did not
 			// exceed the limit. Then process the next change.
-			c.queue.AddRateLimited(change)
+			queue.AddRateLimited(change)
 			c.log.Errorw("Cannot fetch key. Retrying", zap.String("key", change.KKey()), logging.Error(err))
 		} else {
 			// Stop retrying the change if an error occurred while fetching
 			// the key from the store and the number of requeues did exceed
 			// the limit. Then process the next change.
-			c.queue.Forget(change)
+			queue.Forget(change)
 			c.log.Errorw("Cannot fetch key. Stopped retrying", zap.String("key", change.KKey()), logging.Error(err))
 		}
 
@@ -416,7 +422,7 @@ func (c *Controller) processNextChange(ctx context.Context) error {
 	// Stop retrying the change now that the store lookup succeeded.
 	// Forget() only resets the rate limiter; the deferred Done() is what
 	// ends the processing state.
-	c.queue.Forget(change)
+	queue.Forget(change)
 
 	return c.processChange(ctx, change, obj, exists)
 }
