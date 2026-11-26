@@ -3,12 +3,14 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/types"
+	"github.com/icinga/icinga-kubernetes/internal/cluster"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
 	"go.uber.org/zap"
@@ -24,16 +26,21 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-// keyEntity is the database.Entity a test sink emits for an upserted object,
-// identified by its key.
+// keyEntity is the schema.Resource the test factory creates for an upserted
+// object, identified by its key.
 type keyEntity struct {
+	kmetav1.ObjectMeta
 	kdatabase.EntityStub
 	key string
 }
 
-func (e keyEntity) ID() database.ID { return e }
+func (e *keyEntity) ID() database.ID { return e }
 
-func (e keyEntity) String() string { return e.key }
+func (e *keyEntity) String() string { return e.key }
+
+func (e *keyEntity) Obtain(k8s kmetav1.Object, _ types.UUID) {
+	e.key = fmt.Sprintf("%s/%s", k8s.GetNamespace(), k8s.GetName())
+}
 
 // TestControllerWorkerForbidden checks that a namespace whose pods may not be
 // listed does not hold up streaming the pods of the others. It takes the steps
@@ -58,10 +65,14 @@ func TestControllerWorkerForbidden(t *testing.T) {
 		i = append(i, factory.Core().V1().Pods().Informer())
 	}
 
-	c := NewController(nil, i, logging.NewLogger(zap.NewNop().Sugar(), time.Second), nil)
+	c := NewController(nil, i, logging.NewLogger(zap.NewNop().Sugar(), time.Second), func() schema.Resource {
+		return &keyEntity{}
+	})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
+	ctx = cluster.NewClusterUuidContext(ctx, types.UUID{})
 
 	if err := c.informers.SkipForbidden(c.log); err != nil {
 		t.Fatal(err)
@@ -86,8 +97,6 @@ func TestControllerWorkerForbidden(t *testing.T) {
 		t.Fatal("informer of b was not denied")
 	}
 
-	sink := NewSink(func(i *Item) database.Entity { return keyEntity{key: i.Key} }, nil)
-
 	// Like Run(), shut the queue down to stop the worker.
 	go func() {
 		<-ctx.Done()
@@ -95,11 +104,11 @@ func TestControllerWorkerForbidden(t *testing.T) {
 	}()
 
 	errs := make(chan error, 1)
-	go func() { errs <- c.runWorker(ctx, sink) }()
+	go func() { errs <- c.runWorker(ctx) }()
 
 	select {
-	case key := <-sink.UpsertCh():
-		if got := key.(keyEntity).key; got != "a/pod" {
+	case key := <-c.upserts:
+		if got := key.(*keyEntity).key; got != "a/pod" {
 			t.Fatalf("got %q, want a/pod", got)
 		}
 	case err := <-errs:
