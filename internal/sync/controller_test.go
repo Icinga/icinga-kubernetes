@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/util/workqueue"
 )
 
 // keyEntity is the schema.Resource the test factory creates for an upserted
@@ -74,11 +75,13 @@ func TestControllerWorkerForbidden(t *testing.T) {
 
 	ctx = cluster.NewClusterUuidContext(ctx, types.UUID{})
 
+	queue := workqueue.NewTypedRateLimitingQueue[KChange](workqueue.DefaultTypedControllerRateLimiter[KChange]())
+
 	if err := c.informers.SkipForbidden(c.log); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := c.informers.AddEventHandler(c.eventHandler()); err != nil {
+	if err := c.informers.AddEventHandler(c.eventHandler(queue)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,11 +103,11 @@ func TestControllerWorkerForbidden(t *testing.T) {
 	// Like Run(), shut the queue down to stop the worker.
 	go func() {
 		<-ctx.Done()
-		c.queue.ShutDown()
+		queue.ShutDown()
 	}()
 
 	errs := make(chan error, 1)
-	go func() { errs <- c.runWorker(ctx) }()
+	go func() { errs <- c.runWorker(ctx, queue) }()
 
 	select {
 	case key := <-c.upserts:
