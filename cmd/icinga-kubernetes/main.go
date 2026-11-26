@@ -402,7 +402,9 @@ func main() {
 		}
 		multiplexWg.Done()
 
-		schema.SyncContainers(ctx, db, g, containerPodUpserts, containerPodDeletes, logs.GetChildLogger("containers"))
+		sync.SyncContainers(
+			ctx, db, g, clientset, containerPodUpserts, containerPodDeletes, logs.GetChildLogger("containers"),
+		)
 
 		f := schema.NewPodFactory(clientset)
 		c := sync.NewController(db, factory.Pods(), logs.GetChildLogger("pods"), f.New)

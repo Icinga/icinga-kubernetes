@@ -1,4 +1,4 @@
-package schema
+package sync
 
 import (
 	"net/http"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/icinga/icinga-go-library/logging"
+	"github.com/icinga/icinga-kubernetes/internal/schema"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/client-go/kubernetes"
@@ -50,8 +51,8 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 	syncLogs := func(pod string, warned, failed int) {
 		t.Helper()
 
-		cl := &ContainerLog{Namespace: namespace, PodName: pod}
-		if err := cl.syncContainerLogs(t.Context(), clientset, nil, log); (err != nil) != (status[pod] != 0) {
+		cl := &schema.ContainerLog{Namespace: namespace, PodName: pod}
+		if err := syncContainerLogs(t.Context(), cl, clientset, nil, log); (err != nil) != (status[pod] != 0) {
 			t.Fatalf("syncContainerLogs(%s) = %v", pod, err)
 		}
 
