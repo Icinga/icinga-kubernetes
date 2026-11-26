@@ -8,6 +8,7 @@ import (
 	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/notifications/source"
 	"github.com/icinga/icinga-kubernetes/internal/metrics"
+	"github.com/icinga/icinga-kubernetes/internal/sync"
 	"github.com/pkg/errors"
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 )
@@ -24,6 +25,7 @@ type Config struct {
 	Prometheus    metrics.PrometheusConfig `yaml:"prometheus" envPrefix:"PROMETHEUS_"`
 	Namespaces    NamespacesConfig         `yaml:"namespaces" envPrefix:"NAMESPACES_"`
 	RateLimit     RateLimitConfig          `yaml:"rate_limit" envPrefix:"RATE_LIMIT_"`
+	ContainerLogs sync.ContainerLogsConfig `yaml:"container_logs" envPrefix:"CONTAINER_LOGS_"`
 }
 
 // RateLimitConfig configures the client-side rate limit of the Kubernetes API client,
@@ -110,6 +112,10 @@ func (c *Config) Validate() error {
 	}
 
 	if err := c.RateLimit.Validate(); err != nil {
+		return err
+	}
+
+	if err := c.ContainerLogs.Validate(); err != nil {
 		return err
 	}
 
