@@ -350,9 +350,9 @@ func main() {
 	}
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.Namespaces(), logs.GetChildLogger("namespaces"), schema.NewNamespace)
+		c := sync.NewController(db, factory.Namespaces(), logs.GetChildLogger("namespaces"), schema.NewNamespace)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	multiplexWg := stdsync.WaitGroup{}
@@ -361,9 +361,9 @@ func main() {
 		forward := forwardUpsertsForNotifications(cache.Multiplexers().Nodes(), cfg.Notifications.Url)
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.Nodes(), logs.GetChildLogger("nodes"), schema.NewNode)
+		c := sync.NewController(db, factory.Nodes(), logs.GetChildLogger("nodes"), schema.NewNode)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	containerPodUpserts := cache.Multiplexers().Pods().UpsertEvents().Out()
@@ -380,9 +380,9 @@ func main() {
 		schema.SyncContainers(ctx, db, g, containerPodUpserts, containerPodDeletes, logs.GetChildLogger("containers"))
 
 		f := schema.NewPodFactory(clientset)
-		s := sync.NewSync(db, factory.Pods(), logs.GetChildLogger("pods"), f.New)
+		c := sync.NewController(db, factory.Pods(), logs.GetChildLogger("pods"), f.New)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	multiplexWg.Add(1)
@@ -390,9 +390,9 @@ func main() {
 		forward := forwardUpsertsForNotifications(cache.Multiplexers().Deployments(), cfg.Notifications.Url)
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.Deployments(), logs.GetChildLogger("deployments"), schema.NewDeployment)
+		c := sync.NewController(db, factory.Deployments(), logs.GetChildLogger("deployments"), schema.NewDeployment)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	multiplexWg.Add(1)
@@ -400,9 +400,9 @@ func main() {
 		forward := forwardUpsertsForNotifications(cache.Multiplexers().DaemonSets(), cfg.Notifications.Url)
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.DaemonSets(), logs.GetChildLogger("daemon-sets"), schema.NewDaemonSet)
+		c := sync.NewController(db, factory.DaemonSets(), logs.GetChildLogger("daemon-sets"), schema.NewDaemonSet)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	multiplexWg.Add(1)
@@ -410,9 +410,9 @@ func main() {
 		forward := forwardUpsertsForNotifications(cache.Multiplexers().ReplicaSets(), cfg.Notifications.Url)
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.ReplicaSets(), logs.GetChildLogger("replica-sets"), schema.NewReplicaSet)
+		c := sync.NewController(db, factory.ReplicaSets(), logs.GetChildLogger("replica-sets"), schema.NewReplicaSet)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	multiplexWg.Add(1)
@@ -420,9 +420,9 @@ func main() {
 		forward := forwardUpsertsForNotifications(cache.Multiplexers().StatefulSets(), cfg.Notifications.Url)
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.StatefulSets(), logs.GetChildLogger("stateful-sets"), schema.NewStatefulSet)
+		c := sync.NewController(db, factory.StatefulSets(), logs.GetChildLogger("stateful-sets"), schema.NewStatefulSet)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	multiplexWg.Add(1)
@@ -432,63 +432,63 @@ func main() {
 		}
 		multiplexWg.Done()
 
-		s := sync.NewSync(db, factory.Services(), logs.GetChildLogger("services"), schema.NewService)
+		c := sync.NewController(db, factory.Services(), logs.GetChildLogger("services"), schema.NewService)
 
-		return s.Run(ctx, forward...)
+		return c.Run(ctx, forward...)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.EndpointSlices(), logs.GetChildLogger("endpoints"), schema.NewEndpointSlice)
+		c := sync.NewController(db, factory.EndpointSlices(), logs.GetChildLogger("endpoints"), schema.NewEndpointSlice)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.Secrets(), logs.GetChildLogger("secrets"), schema.NewSecret)
+		c := sync.NewController(db, factory.Secrets(), logs.GetChildLogger("secrets"), schema.NewSecret)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.ConfigMaps(), logs.GetChildLogger("config-maps"), schema.NewConfigMap)
+		c := sync.NewController(db, factory.ConfigMaps(), logs.GetChildLogger("config-maps"), schema.NewConfigMap)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.Events(), logs.GetChildLogger("events"), schema.NewEvent)
+		c := sync.NewController(db, factory.Events(), logs.GetChildLogger("events"), schema.NewEvent)
 
-		return s.Run(ctx, sync.WithNoDelete(), sync.WithNoWarmup())
+		return c.Run(ctx, sync.WithNoDelete(), sync.WithNoWarmup())
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.PersistentVolumeClaims(), logs.GetChildLogger("pvcs"), schema.NewPvc)
+		c := sync.NewController(db, factory.PersistentVolumeClaims(), logs.GetChildLogger("pvcs"), schema.NewPvc)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.PersistentVolumes(), logs.GetChildLogger("persistent-volumes"), schema.NewPersistentVolume)
+		c := sync.NewController(db, factory.PersistentVolumes(), logs.GetChildLogger("persistent-volumes"), schema.NewPersistentVolume)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.Jobs(), logs.GetChildLogger("jobs"), schema.NewJob)
+		c := sync.NewController(db, factory.Jobs(), logs.GetChildLogger("jobs"), schema.NewJob)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.CronJobs(), logs.GetChildLogger("cron-jobs"), schema.NewCronJob)
+		c := sync.NewController(db, factory.CronJobs(), logs.GetChildLogger("cron-jobs"), schema.NewCronJob)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
-		s := sync.NewSync(db, factory.Ingresses(), logs.GetChildLogger("ingresses"), schema.NewIngress)
+		c := sync.NewController(db, factory.Ingresses(), logs.GetChildLogger("ingresses"), schema.NewIngress)
 
-		return s.Run(ctx)
+		return c.Run(ctx)
 	})
 
 	g.Go(func() error {
