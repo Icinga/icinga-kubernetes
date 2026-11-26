@@ -33,6 +33,14 @@ const (
 	MaxLogLength          = 1<<16 - 1
 )
 
+type ContainerLogsConfig struct {
+	Enable bool `yaml:"enable" env:"ENABLE" default:"true"`
+}
+
+func (c *ContainerLogsConfig) Validate() error {
+	return nil
+}
+
 // syncContainerLogs fetches the logs from the kubernetes API for the given
 // container and syncs to the database.
 func syncContainerLogs(ctx context.Context, cl *schema.ContainerLog, clientset *kubernetes.Clientset, db *kdatabase.DB) error {

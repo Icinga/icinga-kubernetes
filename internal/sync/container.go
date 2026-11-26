@@ -32,18 +32,20 @@ const DeletedPodIdsTTL = 10 * time.Minute
 // evicted. Their container rows stay until the soft-deleted pod is purged.
 func SyncContainers(
 	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset,
-	upsertPods <-chan database.Entity, deletePods <-chan any,
+	cfg ContainerLogsConfig, upsertPods <-chan database.Entity, deletePods <-chan any,
 ) {
 	type containerFingerprint struct {
 		Uuid    types.UUID
 		PodUuid types.UUID
 	}
 
-	// Fetch all container logs from the database
-	err := make(chan error, 1)
-	err <- warmupContainerLogs(ctx, db)
-	close(err)
-	com.ErrgroupReceive(g, err)
+	if cfg.Enable {
+		// Fetch all container logs from the database
+		err := make(chan error, 1)
+		err <- warmupContainerLogs(ctx, db)
+		close(err)
+		com.ErrgroupReceive(g, err)
+	}
 
 	g.Go(func() error {
 		scheduler.SetMaxConcurrentJobs(MaxConcurrentJobs, gocron.WaitMode)
@@ -71,6 +73,11 @@ func SyncContainers(
 			case podUuid, ok := <-deletePods:
 				if !ok {
 					return nil
+				}
+
+				if !cfg.Enable {
+					// No log jobs to stop, so only drain the channel
+					break
 				}
 
 				meta := &containerFingerprint{PodUuid: podUuid.(types.UUID)}
@@ -118,6 +125,11 @@ func SyncContainers(
 				// that log collection does not restart for the deleted pod.
 				if _, ok := deletedPodIds[pod.Uuid.String()]; ok {
 					continue
+				}
+
+				if !cfg.Enable {
+					// Only drain the channel
+					break
 				}
 
 				for _, container := range pod.Containers {

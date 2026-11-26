@@ -367,6 +367,7 @@ func main() {
 			db,
 			g,
 			clientset,
+			cfg.ContainerLogs,
 			cache.Multiplexers().Pods().UpsertEvents().Out(),
 			cache.Multiplexers().Pods().DeleteEvents().Out(),
 		)
