@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/go-co-op/gocron"
@@ -26,10 +25,10 @@ var deletedPodIds = make(map[string]time.Time)
 const DeletedPodIdsTTL = 10 * time.Minute
 
 // SyncContainers consumes from the `upsertPods` and `deletePods` chans
-// concurrently and schedules a job for each of the containers (drawn from
-// `upsertPods`) that periodically syncs the container logs with the database.
-// When pods are deleted, matching log jobs are stopped and cached logs are
-// evicted. Their container rows stay until the soft-deleted pod is purged.
+// concurrently and schedules a sync for each of the containers (drawn from
+// `upsertPods`) that periodically syncs the container logs to the database. When
+// pods are deleted, matching log syncs are stopped. Their container rows stay
+// until the soft-deleted pod is purged.
 func SyncContainers(
 	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset,
 	cfg ContainerLogsConfig, upsertPods <-chan database.Entity, deletePods <-chan any,
@@ -76,15 +75,15 @@ func SyncContainers(
 				}
 
 				if !cfg.Enable {
-					// No log jobs to stop, so only drain the channel
+					// No log syncs to stop, so only drain the channel
 					break
 				}
 
 				meta := &containerFingerprint{PodUuid: podUuid.(types.UUID)}
 				if _, ok := deletedPodIds[meta.PodUuid.String()]; ok {
 					// The controller deletes a pod once for each of its events
-					// still queued after the pod is gone, so the same pod ID may
-					// arrive here more than once.
+					// still queued after the pod is gone, so the same pod ID
+					// may arrive here more than once.
 					break
 				}
 				deletedPodIds[meta.PodUuid.String()] = time.Now()
@@ -104,13 +103,9 @@ func SyncContainers(
 
 							container := e.(*schema.Container)
 
-							if err := scheduler.RemoveByTag(container.Uuid.String()); err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
+							if err := stopContainerLogSync(container.Uuid); err != nil {
 								return err
 							}
-
-							containerLogsMu.Lock()
-							delete(containerLogs, container.Uuid.String())
-							containerLogsMu.Unlock()
 						}
 					}
 				})
@@ -133,38 +128,8 @@ func SyncContainers(
 				}
 
 				for _, container := range pod.Containers {
-					_, err := scheduler.FindJobsByTag(container.Uuid.String())
-					if err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
+					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, container.Started.Bool); err != nil {
 						return err
-					}
-
-					if container.Started.Bool && err != nil {
-						containerLog := &schema.ContainerLog{
-							ContainerUuid: container.Uuid,
-							PodUuid:       container.PodUuid,
-							ContainerName: container.Name,
-							Namespace:     pod.Namespace,
-							PodName:       pod.Name,
-						}
-
-						containerLogsMu.Lock()
-						if cl, ok := containerLogs[container.Uuid.String()]; ok {
-							containerLog.Logs = truncate(cl.Logs, MaxLogLength)
-						}
-						containerLogsMu.Unlock()
-
-						scheduler.Every(ScheduleInterval.String()).Tag(container.Uuid.String())
-						if _, err := scheduler.Do(syncContainerLogs, ctx, containerLog, clientset, db); err != nil {
-							return err
-						}
-					} else if err == nil {
-						if err := scheduler.RemoveByTag(container.Uuid.String()); err != nil {
-							return err
-						}
-
-						containerLogsMu.Lock()
-						delete(containerLogs, container.Uuid.String())
-						containerLogsMu.Unlock()
 					}
 				}
 			}

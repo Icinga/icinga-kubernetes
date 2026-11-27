@@ -220,8 +220,9 @@ type ContainerLogMeta struct {
 
 type ContainerLog struct {
 	kdatabase.EntityStub
-	PodUuid       types.UUID `db:"pod_uuid"`
-	ContainerUuid types.UUID `db:"container_uuid"`
+	PodUuid       types.UUID      `db:"pod_uuid"`
+	ContainerUuid types.UUID      `db:"container_uuid"`
+	ChunkStart    types.UnixMilli `db:"chunk_start"`
 	ContainerLogMeta
 
 	Namespace     string `db:"-"`
