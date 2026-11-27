@@ -220,5 +220,18 @@ ALTER TABLE replica_set
 ALTER TABLE stateful_set
     MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
 
+-- Container logs are stored in time chunks. Each existing row becomes the only
+-- chunk of its container, starting at its last update.
+ALTER TABLE container_log
+    ADD COLUMN chunk_start bigint NOT NULL DEFAULT 0 AFTER pod_uuid,
+    MODIFY COLUMN logs mediumtext NOT NULL;
+
+UPDATE container_log SET chunk_start = last_update;
+
+ALTER TABLE container_log
+    ALTER COLUMN chunk_start DROP DEFAULT,
+    DROP PRIMARY KEY,
+    ADD PRIMARY KEY (container_uuid, chunk_start);
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);

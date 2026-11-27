@@ -51,8 +51,12 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 	syncLogs := func(pod string, warned, failed int) {
 		t.Helper()
 
-		cl := &schema.ContainerLog{Namespace: namespace, PodName: pod}
-		if err := syncContainerLogs(t.Context(), cl, clientset, nil, log); (err != nil) != (status[pod] != 0) {
+		cls := &containerLogSync{
+			chunk:     &schema.ContainerLog{Namespace: namespace, PodName: pod},
+			clientset: clientset,
+			log:       log,
+		}
+		if err := cls.syncContainerLogs(t.Context()); (err != nil) != (status[pod] != 0) {
 			t.Fatalf("syncContainerLogs(%s) = %v", pod, err)
 		}
 

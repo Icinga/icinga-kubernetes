@@ -107,9 +107,10 @@ CREATE TABLE container_device (
 CREATE TABLE container_log (
   container_uuid binary(16) NOT NULL,
   pod_uuid binary(16) NOT NULL,
-  logs text NOT NULL,
+  chunk_start bigint NOT NULL,
+  logs mediumtext NOT NULL,
   last_update bigint NOT NULL,
-  PRIMARY KEY (container_uuid)
+  PRIMARY KEY (container_uuid, chunk_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE container_mount (
