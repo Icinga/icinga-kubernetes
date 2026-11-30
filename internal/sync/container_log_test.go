@@ -56,7 +56,7 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 			clientset: clientset,
 			log:       log,
 		}
-		if err := cls.syncContainerLogs(t.Context()); (err != nil) != (status[pod] != 0) {
+		if err := cls.syncContainerLogs(t.Context(), false); (err != nil) != (status[pod] != 0) {
 			t.Fatalf("syncContainerLogs(%s) = %v", pod, err)
 		}
 
