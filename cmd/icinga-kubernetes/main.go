@@ -565,6 +565,19 @@ func main() {
 		})
 	})
 
+	g.Go(func() error {
+		return cleanup.PeriodicCleanup(
+			ctx,
+			&kdatabase.DefaultCleaner{
+				Table:  "container_log",
+				PK:     []string{"container_uuid", "chunk_start"},
+				Column: "last_update",
+			},
+			kdatabase.WithInterval(time.Minute),
+			kdatabase.WithRetention(time.Hour),
+		)
+	})
+
 	// Every kind synced without WithNoDelete() is soft-deleted, so it
 	// needs a deleted column in the schema and an entry in this list.
 	// Otherwise, its soft delete fails, or its rows are never purged.

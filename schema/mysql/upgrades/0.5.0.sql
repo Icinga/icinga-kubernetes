@@ -186,5 +186,19 @@ ALTER TABLE container_log
     DROP PRIMARY KEY,
     ADD PRIMARY KEY (container_uuid, chunk_start);
 
+-- Complete container log chunks are compressed and sealed. The existing chunks
+-- stay open and are sealed on the next startup.
+ALTER TABLE container_log
+    MODIFY COLUMN logs mediumblob NOT NULL,
+    ADD COLUMN size int unsigned NOT NULL DEFAULT 0 AFTER logs,
+    ADD COLUMN sealed enum('y', 'n') NOT NULL DEFAULT 'n' AFTER size,
+    ADD INDEX idx_container_log_last_update (last_update) COMMENT 'Filter for deleting old container logs';
+
+UPDATE container_log SET size = LENGTH(logs);
+
+ALTER TABLE container_log
+    ALTER COLUMN size DROP DEFAULT,
+    ALTER COLUMN sealed DROP DEFAULT;
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);
