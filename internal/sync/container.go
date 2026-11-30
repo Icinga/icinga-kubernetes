@@ -39,7 +39,7 @@ func SyncContainers(
 	}
 
 	if cfg.Enable {
-		// Fetch all container logs from the database
+		// Seal all open container logs in the database
 		err := make(chan error, 1)
 		err <- warmupContainerLogs(ctx, db)
 		close(err)

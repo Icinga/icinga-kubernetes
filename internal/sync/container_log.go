@@ -3,36 +3,27 @@ package sync
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/go-co-op/gocron"
-	"github.com/icinga/icinga-go-library/com"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/types"
-	"github.com/icinga/icinga-kubernetes/internal/cluster"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
 	"github.com/jmoiron/sqlx"
-	"golang.org/x/sync/errgroup"
 	kcorev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	kmetav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
 
-var (
-	// scheduler runs the log sync of each container, tagged with its UUID.
-	scheduler = gocron.NewScheduler(time.UTC)
-
-	// containerLogs caches where the log sync of each container continues, by
-	// its UUID.
-	containerLogs   = make(map[types.UUID]schema.ContainerLog)
-	containerLogsMu sync.Mutex
-)
+// scheduler runs the log sync of each container, tagged with its UUID.
+var scheduler = gocron.NewScheduler(time.UTC)
 
 const (
 	MaxConcurrentJobs int = 60
@@ -54,22 +45,36 @@ type containerLogSync struct {
 	chunk     *schema.ContainerLog
 	clientset *kubernetes.Clientset
 	db        *kdatabase.DB
+
+	// resumed is set once the sync has continued after the logs that are
+	// already in the database.
+	resumed bool
 }
 
 // run syncs the logs of the container that were logged since the last run. It
 // is called every ScheduleInterval.
 func (cls *containerLogSync) run(ctx context.Context) error {
-	return cls.syncContainerLogs(ctx)
+	if !cls.resumed {
+		if err := cls.resumeSync(ctx); err != nil {
+			return err
+		}
+
+		cls.resumed = true
+	}
+
+	return cls.syncContainerLogs(ctx, false)
 }
 
 // syncContainerLogs fetches the logs from the Kubernetes API for the given
-// container and syncs them to the database.
-func (cls *containerLogSync) syncContainerLogs(ctx context.Context) error {
-	b := &logBuffer{cls: cls}
+// container and syncs them to the database. If previous is set, the logs of the
+// last terminated instance of the container are synced instead.
+func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous bool) error {
+	b := &logBuffer{cls: cls, before: *cls.chunk}
 
 	logOptions := &kcorev1.PodLogOptions{
 		Container:  cls.chunk.ContainerName,
 		Timestamps: true,
+		Previous:   previous,
 	}
 	if !cls.chunk.LastUpdate.Time().IsZero() {
 		logOptions.SinceTime = new(kmetav1.NewTime(cls.chunk.LastUpdate.Time()))
@@ -77,6 +82,12 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context) error {
 
 	body, err := cls.clientset.CoreV1().Pods(cls.chunk.Namespace).GetLogs(cls.chunk.PodName, logOptions).Stream(ctx)
 	if err != nil {
+		if previous && kerrors.IsBadRequest(err) {
+			// The container has not restarted, or the logs of its terminated
+			// instance are no longer available.
+			return nil
+		}
+
 		return err
 	}
 	defer func() { _ = body.Close() }()
@@ -92,11 +103,40 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context) error {
 			break
 		}
 		if err != nil {
+			*cls.chunk = b.before
+
 			return err
 		}
 	}
 
 	return b.write(ctx)
+}
+
+// resume seals the open log chunks of the container in the database and
+// continues in a new chunk right after the last one, as warmupContainerLogs
+// does for all containers on startup.
+func (cls *containerLogSync) resume(ctx context.Context) error {
+	seal := cls.db.Rebind(sealStmt + ` AND "container_uuid" = ?`)
+	if _, err := cls.db.ExecContext(ctx, seal, cls.chunk.ContainerUuid); err != nil {
+		return database.CantPerformQuery(err, seal)
+	}
+
+	var last schema.ContainerLog
+	query := cls.db.Rebind(`SELECT "chunk_start", "last_update" FROM "container_log" WHERE "container_uuid" = ? ORDER BY "chunk_start" DESC LIMIT 1`)
+	if err := cls.db.GetContext(ctx, &last, query, cls.chunk.ContainerUuid); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+
+		return database.CantPerformQuery(err, query)
+	}
+
+	cls.chunk.ChunkStart = types.UnixMilli(last.ChunkStart.Time().Add(time.Millisecond))
+	cls.chunk.Size = 0
+	cls.chunk.Sealed = types.MakeBool(false)
+	cls.chunk.LastUpdate = last.LastUpdate
+
+	return nil
 }
 
 // seal compresses the given chunks of the container in the database.
@@ -118,6 +158,17 @@ func (cls *containerLogSync) seal(ctx context.Context, chunks []types.UnixMilli)
 	return nil
 }
 
+// resumeSync continues after the logs that are already in the database,
+// starting with those the terminated instance of the container, if any, logged
+// after the last sync.
+func (cls *containerLogSync) resumeSync(ctx context.Context) error {
+	if err := cls.resume(ctx); err != nil {
+		return err
+	}
+
+	return cls.syncContainerLogs(ctx, true)
+}
+
 // appendLogsStmt inserts a log chunk or appends to it if it already exists.
 // Sealed chunks are compressed and therefore never appended to.
 const appendLogsStmt = `INSERT INTO "container_log"
@@ -131,24 +182,50 @@ const appendLogsStmt = `INSERT INTO "container_log"
 // sealStmt compresses all open chunks.
 const sealStmt = `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed" = 'y' WHERE "sealed" = 'n'`
 
+// appendLogs appends the given chunks in a single transaction, so that either
+// all or none of them are written.
+func appendLogs(ctx context.Context, db *kdatabase.DB, chunks []schema.ContainerLog) error {
+	if len(chunks) == 0 {
+		return nil
+	}
+
+	return db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
+		for _, c := range chunks {
+			if _, err := tx.NamedExecContext(ctx, appendLogsStmt, c); err != nil {
+				return database.CantPerformQuery(err, appendLogsStmt)
+			}
+		}
+
+		return nil
+	})
+}
+
 // logBuffer holds the read but not yet written logs of a single syncContainerLogs run.
 type logBuffer struct {
 	cls *containerLogSync
+
+	// State of the last write, restored if the logs can't be read or written,
+	// so that the next sync reads them again.
+	before schema.ContainerLog
 
 	// Parts of chunks that are read but not yet appended to the database.
 	dirty []schema.ContainerLog
 	// Start of each chunk that is complete but not yet sealed.
 	completed []types.UnixMilli
+	// The not yet written logs of the current chunk.
+	logs strings.Builder
 	// caughtUp is set once a line newer than the already written ones is read.
 	caughtUp bool
 }
 
 // flush queues the not yet written logs of the current chunk to be appended.
 func (b *logBuffer) flush() {
-	if b.cls.chunk.Logs != "" {
+	if b.logs.Len() > 0 {
 		chunk := *b.cls.chunk
-		chunk.Size = len(chunk.Logs)
+		chunk.Logs = b.logs.String()
+		chunk.Size = b.logs.Len()
 		b.dirty = append(b.dirty, chunk)
+		b.logs.Reset()
 	}
 }
 
@@ -165,17 +242,13 @@ func (b *logBuffer) rotate() {
 func (b *logBuffer) write(ctx context.Context) error {
 	b.flush()
 
-	for _, c := range b.dirty {
-		if _, err := b.cls.db.NamedExecContext(ctx, appendLogsStmt, c); err != nil {
-			return database.CantPerformQuery(err, appendLogsStmt)
-		}
+	if err := appendLogs(ctx, b.cls.db, b.dirty); err != nil {
+		*b.cls.chunk = b.before
+
+		return err
 	}
 	b.dirty = nil
-
-	// The logs of the current chunk are written, so only new lines remain to be
-	// appended. If writing failed, they stay pending and are retried with the
-	// next sync.
-	b.cls.chunk.Logs = ""
+	b.before = *b.cls.chunk
 
 	// The current chunk is complete as well once its time slot is over.
 	current := !b.cls.chunk.ChunkStart.Time().IsZero() && !b.cls.chunk.Sealed.Bool &&
@@ -193,6 +266,8 @@ func (b *logBuffer) write(ctx context.Context) error {
 		b.cls.chunk.Sealed = types.MakeBool(true)
 	}
 
+	b.before = *b.cls.chunk
+
 	return nil
 }
 
@@ -204,7 +279,7 @@ func (b *logBuffer) add(line string) {
 		return
 	}
 
-	// The stream starts with the lines up to LastUpdate that are already
+	// A resumed stream starts with the lines up to LastUpdate that are already
 	// written. Once a newer line has been read, a line with the same timestamp
 	// as the line before it is new as well.
 	if !b.caughtUp {
@@ -217,7 +292,6 @@ func (b *logBuffer) add(line string) {
 	if slot := ts.Truncate(maxChunkDuration); !slot.Equal(b.cls.chunk.ChunkStart.Time().Truncate(maxChunkDuration)) {
 		b.rotate()
 		b.cls.chunk.ChunkStart = types.UnixMilli(slot)
-		b.cls.chunk.Logs = ""
 		b.cls.chunk.Size = 0
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	} else if b.cls.chunk.Sealed.Bool || (b.cls.chunk.Size > 0 && b.cls.chunk.Size+len(msg) > maxChunkSize) {
@@ -229,28 +303,22 @@ func (b *logBuffer) add(line string) {
 			start = b.cls.chunk.ChunkStart.Time().Add(time.Millisecond)
 		}
 		b.cls.chunk.ChunkStart = types.UnixMilli(start)
-		b.cls.chunk.Logs = ""
 		b.cls.chunk.Size = 0
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
 	// Only a single line exceeding maxChunkSize is truncated.
 	msg = truncate(msg, maxChunkSize)
-	b.cls.chunk.Logs += msg
+	b.logs.WriteString(msg)
 	b.cls.chunk.Size += len(msg)
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
 }
 
-// stopContainerLogSync removes the log sync of the given container, if any, and
-// evicts the container from containerLogs.
+// stopContainerLogSync removes the log sync of the given container, if any.
 func stopContainerLogSync(containerUuid types.UUID) error {
 	if err := scheduler.RemoveByTag(containerUuid.String()); err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
 		return err
 	}
-
-	containerLogsMu.Lock()
-	delete(containerLogs, containerUuid)
-	containerLogsMu.Unlock()
 
 	return nil
 }
@@ -282,14 +350,6 @@ func scheduleContainerLogSync(
 		Sealed:        types.MakeBool(false),
 	}
 
-	containerLogsMu.Lock()
-	if cl, ok := containerLogs[container.Uuid]; ok {
-		containerLog.ChunkStart = cl.ChunkStart
-		containerLog.LastUpdate = cl.LastUpdate
-		containerLog.Logs = truncate(cl.Logs, maxChunkSize)
-	}
-	containerLogsMu.Unlock()
-
 	cls := &containerLogSync{
 		chunk:     containerLog,
 		clientset: clientset,
@@ -304,52 +364,14 @@ func scheduleContainerLogSync(
 }
 
 // warmupContainerLogs seals all open log chunks in the database, so that they
-// are never overwritten, and caches where to continue for each container in
-// containerLogs.
+// are never appended to again. Each sync continues after them on its own, see
+// resume.
 func warmupContainerLogs(ctx context.Context, db *kdatabase.DB) error {
-	g, ctx := errgroup.WithContext(ctx)
-
-	meta := struct{ ClusterUuid types.UUID }{ClusterUuid: cluster.ClusterUuidFromContext(ctx)}
-
-	type containerLogPosition struct {
-		ContainerUuid types.UUID
-		ChunkStart    types.UnixMilli
-		LastUpdate    types.UnixMilli
-	}
-
 	if _, err := db.ExecContext(ctx, sealStmt); err != nil {
 		return database.CantPerformQuery(err, sealStmt)
 	}
 
-	query := db.BuildSelectStmt(schema.ContainerLog{}, containerLogPosition{}) +
-		` WHERE "pod_uuid" IN (SELECT "uuid" FROM "pod" WHERE "cluster_uuid" = :cluster_uuid AND "deleted" IS NULL)` +
-		` AND ("container_uuid", "chunk_start") IN (SELECT "container_uuid", MAX("chunk_start") FROM "container_log" GROUP BY "container_uuid")`
-
-	entities, errs := db.YieldAll(ctx, func() database.Entity { return &schema.ContainerLog{} }, query, meta)
-	com.ErrgroupReceive(g, errs)
-
-	g.Go(func() error {
-		containerLogsMu.Lock()
-		defer containerLogsMu.Unlock()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case e, ok := <-entities:
-				if !ok {
-					return nil
-				}
-
-				containerLog := e.(*schema.ContainerLog)
-				containerLog.ChunkStart = types.UnixMilli(containerLog.ChunkStart.Time().Add(time.Millisecond))
-				containerLog.Sealed = types.MakeBool(false)
-				containerLogs[containerLog.ContainerUuid] = *containerLog
-			}
-		}
-	})
-
-	return g.Wait()
+	return nil
 }
 
 // truncate truncates a UTF-8 string from the front to ensure it does not
