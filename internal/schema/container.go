@@ -213,19 +213,16 @@ func (c ContainerMount) ID() database.ID {
 	return compoundId{id: c.ContainerUuid.String() + c.VolumeName}
 }
 
-type ContainerLogMeta struct {
-	Logs       string          `db:"logs"`
-	Size       int             `db:"size"` // Uncompressed size of the logs in bytes
-	Sealed     types.Bool      `db:"sealed"`
-	LastUpdate types.UnixMilli `db:"last_update"`
-}
-
 type ContainerLog struct {
 	kdatabase.EntityStub
-	PodUuid       types.UUID      `db:"pod_uuid"`
-	ContainerUuid types.UUID      `db:"container_uuid"`
-	ChunkStart    types.UnixMilli `db:"chunk_start"`
-	ContainerLogMeta
+	PodUuid       types.UUID
+	ContainerUuid types.UUID
+	ChunkStart    types.UnixMilli
+	Logs          string
+	// Uncompressed size of the logs in bytes.
+	Size       int
+	Sealed     types.Bool
+	LastUpdate types.UnixMilli
 
 	Namespace     string `db:"-"`
 	PodName       string `db:"-"`
@@ -246,11 +243,6 @@ func (c ContainerStateReasonAndMessage) String() string {
 	}
 
 	return c[0]
-}
-
-// Upsert implements the database.Upserter interface.
-func (cl *ContainerLog) Upsert() any {
-	return cl.ContainerLogMeta
 }
 
 func GetContainerState(container kcorev1.Container, status kcorev1.ContainerStatus) (IcingaState, string) {

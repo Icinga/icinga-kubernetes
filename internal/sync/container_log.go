@@ -118,6 +118,16 @@ func (cls *containerLogSync) seal(ctx context.Context, chunks []types.UnixMilli)
 	return nil
 }
 
+// appendLogsStmt inserts a log chunk or appends to it if it already exists.
+// Sealed chunks are compressed and therefore never appended to.
+const appendLogsStmt = `INSERT INTO "container_log"
+	("container_uuid", "chunk_start", "pod_uuid", "logs", "size", "sealed", "last_update")
+	VALUES (:container_uuid, :chunk_start, :pod_uuid, :logs, :size, :sealed, :last_update)
+	ON DUPLICATE KEY UPDATE
+	"logs" = IF("sealed" = 'n', CONCAT("logs", VALUES("logs")), "logs"),
+	"size" = IF("sealed" = 'n', "size" + VALUES("size"), "size"),
+	"last_update" = IF("sealed" = 'n', VALUES("last_update"), "last_update")`
+
 // sealStmt compresses all open chunks.
 const sealStmt = `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed" = 'y' WHERE "sealed" = 'n'`
 
@@ -125,23 +135,20 @@ const sealStmt = `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed"
 type logBuffer struct {
 	cls *containerLogSync
 
-	// Chunks that are modified but not yet upserted to the database.
-	dirty []database.Entity
+	// Parts of chunks that are read but not yet appended to the database.
+	dirty []schema.ContainerLog
 	// Start of each chunk that is complete but not yet sealed.
 	completed []types.UnixMilli
-	// modified is set once the current chunk has been modified since it was
-	// last queued.
-	modified bool
 	// caughtUp is set once a line newer than the already written ones is read.
 	caughtUp bool
 }
 
-// flush queues the current chunk to be upserted if it has been modified.
+// flush queues the not yet written logs of the current chunk to be appended.
 func (b *logBuffer) flush() {
-	if b.modified {
+	if b.cls.chunk.Logs != "" {
 		chunk := *b.cls.chunk
-		b.dirty = append(b.dirty, &chunk)
-		b.modified = false
+		chunk.Size = len(chunk.Logs)
+		b.dirty = append(b.dirty, chunk)
 	}
 }
 
@@ -154,23 +161,21 @@ func (b *logBuffer) rotate() {
 	}
 }
 
-// write upserts the modified chunks and seals the completed ones.
+// write appends the read logs and seals the completed chunks.
 func (b *logBuffer) write(ctx context.Context) error {
 	b.flush()
 
-	if len(b.dirty) > 0 {
-		entities := make(chan database.Entity, len(b.dirty))
-		for _, e := range b.dirty {
-			entities <- e
-		}
-
-		close(entities)
-
-		if err := b.cls.db.UpsertStreamed(ctx, entities); err != nil {
-			return err
+	for _, c := range b.dirty {
+		if _, err := b.cls.db.NamedExecContext(ctx, appendLogsStmt, c); err != nil {
+			return database.CantPerformQuery(err, appendLogsStmt)
 		}
 	}
 	b.dirty = nil
+
+	// The logs of the current chunk are written, so only new lines remain to be
+	// appended. If writing failed, they stay pending and are retried with the
+	// next sync.
+	b.cls.chunk.Logs = ""
 
 	// The current chunk is complete as well once its time slot is over.
 	current := !b.cls.chunk.ChunkStart.Time().IsZero() && !b.cls.chunk.Sealed.Bool &&
@@ -186,7 +191,6 @@ func (b *logBuffer) write(ctx context.Context) error {
 
 	if current {
 		b.cls.chunk.Sealed = types.MakeBool(true)
-		b.cls.chunk.Logs = ""
 	}
 
 	return nil
@@ -214,8 +218,9 @@ func (b *logBuffer) add(line string) {
 		b.rotate()
 		b.cls.chunk.ChunkStart = types.UnixMilli(slot)
 		b.cls.chunk.Logs = ""
+		b.cls.chunk.Size = 0
 		b.cls.chunk.Sealed = types.MakeBool(false)
-	} else if b.cls.chunk.Sealed.Bool || (b.cls.chunk.Logs != "" && len(b.cls.chunk.Logs)+len(msg) > maxChunkSize) {
+	} else if b.cls.chunk.Sealed.Bool || (b.cls.chunk.Size > 0 && b.cls.chunk.Size+len(msg) > maxChunkSize) {
 		// The chunk is full or already sealed, so continue in a new chunk within
 		// the same time slot that starts at the timestamp of the current line.
 		b.rotate()
@@ -225,14 +230,15 @@ func (b *logBuffer) add(line string) {
 		}
 		b.cls.chunk.ChunkStart = types.UnixMilli(start)
 		b.cls.chunk.Logs = ""
+		b.cls.chunk.Size = 0
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
 	// Only a single line exceeding maxChunkSize is truncated.
-	b.cls.chunk.Logs = truncate(b.cls.chunk.Logs+msg, maxChunkSize)
-	b.cls.chunk.Size = len(b.cls.chunk.Logs)
+	msg = truncate(msg, maxChunkSize)
+	b.cls.chunk.Logs += msg
+	b.cls.chunk.Size += len(msg)
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
-	b.modified = true
 }
 
 // stopContainerLogSync removes the log sync of the given container, if any, and
