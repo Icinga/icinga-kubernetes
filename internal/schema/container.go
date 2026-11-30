@@ -216,6 +216,8 @@ func (c ContainerMount) ID() database.ID {
 
 type ContainerLogMeta struct {
 	Logs       Text            `db:"logs"`
+	Size       int             `db:"size"` // Uncompressed size of the logs in bytes
+	Sealed     types.Bool      `db:"sealed"`
 	LastUpdate types.UnixMilli `db:"last_update"`
 }
 
