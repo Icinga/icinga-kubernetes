@@ -324,7 +324,7 @@ func stopContainerLogSync(containerUuid types.UUID) error {
 }
 
 // scheduleContainerLogSync starts a log sync for the given container if it has
-// started and has none yet, and stops its sync otherwise.
+// started and has none yet, and stops its sync if it hasn't started.
 func scheduleContainerLogSync(
 	ctx context.Context, db *kdatabase.DB, clientset *kubernetes.Clientset,
 	pod *schema.Pod, container schema.ContainerCommon, started bool,
@@ -335,7 +335,7 @@ func scheduleContainerLogSync(
 
 	_, err := scheduler.FindJobsByTag(container.Uuid.String())
 	if err == nil {
-		return stopContainerLogSync(container.Uuid)
+		return nil
 	}
 	if !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
 		return err

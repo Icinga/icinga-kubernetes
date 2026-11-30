@@ -53,7 +53,9 @@ func SyncContainers(
 		scheduler.StartAsync()
 		defer scheduler.Stop()
 
-		query := db.BuildSelectStmt(&schema.Container{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid`
+		query := db.BuildSelectStmt(&schema.Container{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
+			` UNION ALL ` + db.BuildSelectStmt(&schema.InitContainer{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
+			` UNION ALL ` + db.BuildSelectStmt(&schema.SidecarContainer{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid`
 
 		// Sweep every minute. This way a pod lasts at most a minute longer than DeletedPodIdsTTL.
 		sweep := time.NewTicker(time.Minute)
@@ -129,6 +131,21 @@ func SyncContainers(
 
 				for _, container := range pod.Containers {
 					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, container.Started.Bool); err != nil {
+						return err
+					}
+				}
+
+				for _, container := range pod.SidecarContainers {
+					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, container.Started.Bool); err != nil {
+						return err
+					}
+				}
+
+				for _, container := range pod.InitContainers {
+					// Init containers have no started flag, but their logs
+					// remain available once they terminated.
+					started := container.State.String == "Running" || container.State.String == "Terminated"
+					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, started); err != nil {
 						return err
 					}
 				}
