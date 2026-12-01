@@ -418,11 +418,23 @@ func (b *logBuffer) add(line string) {
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
-	// Only a single line exceeding maxChunkSize is truncated.
-	msg = truncate(msg, maxChunkSize)
+	if len(msg) > maxChunkSize {
+		msg = truncateLine(msg, maxChunkSize-1) + "\n"
+	}
 	b.logs.WriteString(msg)
 	b.cls.chunk.Size += len(msg)
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
+}
+
+// truncateLine cuts line to at most n bytes without splitting the rune at the
+// cut. Invalid bytes elsewhere in the line are kept as they are.
+func truncateLine(line string, n int) string {
+	// Back off to the start of the rune at the cut, if it is a multibyte rune.
+	for i := 0; i < utf8.UTFMax-1 && n > 0 && !utf8.RuneStart(line[n]); i++ {
+		n--
+	}
+
+	return line[:n]
 }
 
 // readLines reads the lines of r in the background, as reading blocks until the
@@ -553,28 +565,4 @@ func warmupContainerLogs(ctx context.Context, db *kdatabase.DB) error {
 	}
 
 	return nil
-}
-
-// truncate truncates a UTF-8 string from the front to ensure it does not
-// exceed the given byte length. It also removes content before the first
-// newline character if one is found in the truncated string.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-
-	i := len(s) - n
-
-	// Avoid splitting a UTF-8 character.
-	for i < len(s) && !utf8.RuneStart(s[i]) {
-		i++
-	}
-
-	truncated := s[i:]
-	if newline := strings.IndexByte(truncated, '\n'); newline != -1 {
-		// Remove content before the newline and the newline character itself.
-		truncated = truncated[newline+1:]
-	}
-
-	return truncated
 }
