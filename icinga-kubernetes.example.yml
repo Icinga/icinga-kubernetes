@@ -113,6 +113,15 @@ data:
       # Prometheus server URL.
     #  url: http://localhost:9090
 
+      # Whether to skip the TLS certificate verification. Either 'true' or 'false'.
+    #  insecure: false
+
+      # Username to authenticate against Prometheus. If set, password must be set too.
+    #  username:
+
+      # Password for the defined user. If set, username must be set too.
+    #  password:
+
       # Bearer token for authenticating with Prometheus.
     #  token: token
 
