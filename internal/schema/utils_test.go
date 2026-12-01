@@ -48,7 +48,7 @@ func TestMarshalYaml(t *testing.T) {
 			yaml := MarshalYaml(tt.obj)
 
 			for _, want := range []string{"apiVersion: " + tt.apiVersion + "\n", "kind: " + tt.kind + "\n", "name: test\n"} {
-				if !strings.Contains(yaml, want) {
+				if !strings.Contains(string(yaml), want) {
 					t.Errorf("YAML lacks %q:\n%s", want, yaml)
 				}
 			}

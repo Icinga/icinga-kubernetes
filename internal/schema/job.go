@@ -28,7 +28,7 @@ type Job struct {
 	Active                  int32
 	Succeeded               int32
 	Failed                  int32
-	Yaml                    string
+	Yaml                    types.Binary
 	IcingaState             IcingaState
 	IcingaStateReason       string
 	Conditions              []JobCondition `db:"-"`
@@ -132,7 +132,7 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		j.Conditions = append(j.Conditions, JobCondition{
 			JobUuid:        j.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
@@ -156,7 +156,7 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: j.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        types.Binary(annotationValue),
 		})
 	}
 

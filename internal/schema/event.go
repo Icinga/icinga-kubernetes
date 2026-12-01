@@ -21,7 +21,7 @@ type Event struct {
 	FirstSeen           types.UnixMilli
 	LastSeen            types.UnixMilli
 	Count               int32
-	Yaml                string
+	Yaml                types.Binary
 }
 
 func NewEvent() Resource {

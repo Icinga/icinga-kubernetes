@@ -11,7 +11,7 @@ type Annotation struct {
 	Uuid         types.UUID
 	ResourceUuid types.UUID
 	Name         string
-	Value        string
+	Value        types.Binary
 }
 
 func (a Annotation) ID() database.ID {

@@ -42,7 +42,7 @@ type Pvc struct {
 	VolumeName         types.String
 	VolumeMode         string
 	StorageClass       types.String
-	Yaml               string
+	Yaml               types.Binary
 	Conditions         []PvcCondition `db:"-"`
 	Labels             []Label        `db:"-"`
 	Annotations        []Annotation   `db:"-"`
@@ -97,7 +97,7 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Conditions = append(p.Conditions, PvcCondition{
 			PvcUuid:        p.Uuid,
 			Type:           strcase.Snake(string(condition.Type)),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
@@ -121,7 +121,7 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        types.Binary(annotationValue),
 		})
 	}
 

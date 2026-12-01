@@ -23,7 +23,7 @@ type CronJob struct {
 	Active                     int32
 	LastScheduleTime           types.UnixMilli
 	LastSuccessfulTime         types.UnixMilli
-	Yaml                       string
+	Yaml                       types.Binary
 	IcingaState                IcingaState
 	IcingaStateReason          string
 	Labels                     []Label      `db:"-"`
@@ -83,7 +83,7 @@ func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: c.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        types.Binary(annotationValue),
 		})
 	}
 

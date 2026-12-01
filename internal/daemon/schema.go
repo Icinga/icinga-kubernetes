@@ -22,7 +22,7 @@ import (
 const (
 	// The expected schema versions for MySQL and PostgreSQL.
 	expectedMySQLSchemaVersion    = "v0.5.0"
-	expectedPostgresSchemaVersion = "TODO: add version"
+	expectedPostgresSchemaVersion = "v0.5.0"
 )
 
 // ApplySchema applies any pending database migrations to the given database.
@@ -41,7 +41,7 @@ func ApplySchema(ctx context.Context, db *database.DB, l *logging.Logger) error 
 	case database.PostgreSQL:
 		expectedSchemaVersion = expectedPostgresSchemaVersion
 		driver = "pgsql"
-		// TODO: add PostgreSQL embedded schema directory when it is available.
+		schema = k8schema.PgsqlSchemaDir
 	default:
 		return errors.Errorf("unsupported database driver %q", db.DriverName())
 	}
