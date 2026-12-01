@@ -449,16 +449,29 @@ func (b *logBuffer) add(line string) {
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
-	// Only a single line exceeding maxChunkSize is truncated.
-	msg = truncate(msg, maxChunkSize)
+	if len(msg) > maxChunkSize {
+		msg = truncateLine(msg, maxChunkSize-1) + "\n"
+	}
 	b.logs.WriteString(msg)
 	b.cls.chunk.Size += len(msg)
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
 }
 
+// truncateLine cuts line to at most n bytes without splitting the rune at the
+// cut. Invalid bytes elsewhere in the line are kept as they are.
+func truncateLine(line string, n int) string {
+	// Back off to the start of the rune at the cut, if it is a multibyte rune.
+	for i := 0; i < utf8.UTFMax-1 && n > 0 && !utf8.RuneStart(line[n]); i++ {
+		n--
+	}
+
+	return line[:n]
+}
+
 // readLines reads the lines of r in the background, as reading blocks until the
-// container logs the next line. The returned lines chan is closed once r is
-// exhausted, and a read error other than io.EOF is sent to the error chan.
+// container logs the next line. Lines longer than maxChunkSize are cut, see
+// readLine. The returned lines chan is closed once r is exhausted, and a read
+// error other than io.EOF is sent to the error chan.
 func readLines(ctx context.Context, r io.Reader) (<-chan string, <-chan error) {
 	lines := make(chan string)
 	readErr := make(chan error, 1)
@@ -468,7 +481,7 @@ func readLines(ctx context.Context, r io.Reader) (<-chan string, <-chan error) {
 
 		br := bufio.NewReader(r)
 		for {
-			line, err := br.ReadString('\n')
+			line, err := readLine(br)
 			if line != "" {
 				select {
 				case lines <- line:
@@ -488,6 +501,30 @@ func readLines(ctx context.Context, r io.Reader) (<-chan string, <-chan error) {
 	}()
 
 	return lines, readErr
+}
+
+// readLine reads the next line of br like ReadString('\n'), but keeps at most
+// maxChunkSize bytes of it, cut on a rune boundary. The rest of the line,
+// including its newline, is discarded while reading, so that a container that
+// writes a huge line doesn't make the daemon hold all of it in memory.
+func readLine(br *bufio.Reader) (string, error) {
+	var line []byte
+	for {
+		frag, err := br.ReadSlice('\n')
+		// One byte more than kept, so that truncateLine can tell whether the
+		// cut splits a rune.
+		if room := maxChunkSize + 1 - len(line); room > 0 {
+			line = append(line, frag[:min(len(frag), room)]...)
+		}
+
+		if err != bufio.ErrBufferFull {
+			if len(line) > maxChunkSize {
+				return truncateLine(string(line), maxChunkSize), err
+			}
+
+			return string(line), err
+		}
+	}
 }
 
 // stopContainerLogSync cancels the log sync of the given container, if any. A
@@ -596,28 +633,4 @@ func warmupContainerLogs(ctx context.Context, db *kdatabase.DB) error {
 	}
 
 	return nil
-}
-
-// truncate truncates a UTF-8 string from the front to ensure it does not
-// exceed the given byte length. It also removes content before the first
-// newline character if one is found in the truncated string.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-
-	i := len(s) - n
-
-	// Avoid splitting a UTF-8 character.
-	for i < len(s) && !utf8.RuneStart(s[i]) {
-		i++
-	}
-
-	truncated := s[i:]
-	if newline := strings.IndexByte(truncated, '\n'); newline != -1 {
-		// Remove content before the newline and the newline character itself.
-		truncated = truncated[newline+1:]
-	}
-
-	return truncated
 }
