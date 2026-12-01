@@ -39,6 +39,7 @@ import (
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	kclientcmd "k8s.io/client-go/tools/clientcmd"
+	ktransport "k8s.io/client-go/transport"
 	"k8s.io/klog/v2"
 )
 
@@ -312,6 +313,15 @@ func main() {
 
 		if cfg.Prometheus.Username != "" {
 			transport = com.NewBasicAuthTransport(transport, cfg.Prometheus.Username, cfg.Prometheus.Password)
+		} else if cfg.Prometheus.Token != "" || cfg.Prometheus.TokenFile != "" {
+			transport, err = ktransport.NewBearerAuthWithRefreshRoundTripper(
+				strings.TrimSpace(cfg.Prometheus.Token),
+				cfg.Prometheus.TokenFile,
+				transport,
+			)
+			if err != nil {
+				logger.Fatalw("Cannot create Prometheus bearer token transport", logging.Error(err))
+			}
 		}
 
 		promClient, err := promapi.NewClient(promapi.Config{
