@@ -586,7 +586,7 @@ func main() {
 				Column: "last_update",
 			},
 			kdatabase.WithInterval(time.Minute),
-			kdatabase.WithRetention(time.Hour),
+			kdatabase.WithRetention(sync.ContainerLogRetention),
 		)
 	})
 
