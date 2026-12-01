@@ -506,13 +506,19 @@ func stopContainerLogSync(containerUuid types.UUID) {
 }
 
 // scheduleContainerLogSync starts a log sync for the given container if it has
-// started and has none yet, and stops its sync if it hasn't started. Terminated
-// is only set for init containers, whose logs are synced once more after they
-// terminated.
+// started and has none yet, and stops its sync if it hasn't started. Once the
+// container has terminated, its sync reads the remaining logs and then exits.
 func scheduleContainerLogSync(
 	ctx context.Context, g *errgroup.Group, db *kdatabase.DB, clientset *kubernetes.Clientset, logger *logging.Logger,
-	pod *schema.Pod, container schema.ContainerCommon, started, terminated bool,
+	pod *schema.Pod, container schema.ContainerCommon,
 ) {
+	// Once the container has terminated, its sync reads the remaining logs and
+	// then exits.
+	terminated := container.State.String == "Terminated"
+	// A terminated container still has logs to sync. The Started flag of the
+	// container status is not used, as it turns false once the container
+	// terminated, which would stop the sync before it has read the last lines.
+	started := container.State.String == "Running" || terminated
 	if !started {
 		stopContainerLogSync(container.Uuid)
 
