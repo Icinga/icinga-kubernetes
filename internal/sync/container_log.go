@@ -36,6 +36,9 @@ var (
 )
 
 const (
+	// ContainerLogRetention is how long log chunks are kept after their last log line.
+	ContainerLogRetention = time.Hour
+
 	// Interval to write streamed logs and to retry failed log streams
 	logWriteInterval = 10 * time.Second
 	// Maximum timespan a chunk can cover
@@ -155,14 +158,20 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous bool) error {
 	b := &logBuffer{cls: cls, before: *cls.chunk}
 
+	// Lines older than the retention would be deleted by the next cleanup right
+	// after they are written, so they are not requested at all. Without this, a
+	// container whose chunks the cleanup already deleted would get its whole
+	// log re-read on each resume.
+	since := time.Now().Add(-ContainerLogRetention)
+	if lastUpdate := cls.chunk.LastUpdate.Time(); lastUpdate.After(since) {
+		since = lastUpdate
+	}
 	logOptions := &kcorev1.PodLogOptions{
 		Container:  cls.chunk.ContainerName,
 		Follow:     !previous,
 		Timestamps: true,
 		Previous:   previous,
-	}
-	if !cls.chunk.LastUpdate.Time().IsZero() {
-		logOptions.SinceTime = new(kmetav1.NewTime(cls.chunk.LastUpdate.Time()))
+		SinceTime:  new(kmetav1.NewTime(since)),
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
