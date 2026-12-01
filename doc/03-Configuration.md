@@ -207,7 +207,7 @@ The same setting as an environment variable:
 ICINGA_FOR_KUBERNETES_LOGGING_OPTIONS="database:debug,prometheus:error"
 ```
 
-The component names are `cluster-removal`, `config-maps`, `containers`,
+The component names are `cluster-removal`, `config-maps`, `container-logs`,
 `cron-jobs`, `daemon-sets`, `database`, `deployments`, `endpoints`, `events`,
 `ingresses`, `jobs`, `namespaces`, `nodes`, `notifications`,
 `persistent-volumes`, `pods`, `prometheus`, `pvcs`, `replica-sets`, `secrets`,

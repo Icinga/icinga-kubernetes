@@ -407,7 +407,7 @@ func main() {
 			db,
 			g,
 			clientset,
-			logs.GetChildLogger("containers"),
+			logs.GetChildLogger("container-logs"),
 			cfg.ContainerLogs,
 			containerPodUpserts,
 			containerPodDeletes,

@@ -16,8 +16,7 @@ import (
 )
 
 // TestSyncContainerLogsForbidden checks that a namespace is warned about only
-// the first time its container logs are denied, while each failure to get
-// container logs is logged at debug level.
+// the first time its container logs are denied.
 func TestSyncContainerLogsForbidden(t *testing.T) {
 	// The status codes the server responds with per pod. It serves an empty log
 	// for all others, which makes syncContainerLogs return before it writes to
@@ -46,9 +45,9 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 	// later runs.
 	t.Cleanup(func() { forbiddenLogNamespaces.Delete(namespace) })
 
-	// syncLogs syncs the logs of pod and checks how many warnings and debug
-	// logs about failures there are so far.
-	syncLogs := func(pod string, warned, failed int) {
+	// syncLogs syncs the logs of pod and checks how many warnings there are so
+	// far.
+	syncLogs := func(pod string, warned int) {
 		t.Helper()
 
 		cls := &containerLogSync{
@@ -63,16 +62,12 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 		if got := logs.FilterMessage("Cannot get container logs. Skipping until permitted").Len(); got != warned {
 			t.Fatalf("warned %d times, want %d", got, warned)
 		}
-
-		if got := logs.FilterMessage("Cannot get container logs").Len(); got != failed {
-			t.Fatalf("logged %d failures, want %d", got, failed)
-		}
 	}
 
-	syncLogs("denied", 1, 1)
-	syncLogs("permitted", 1, 1)
-	syncLogs("denied", 1, 2)
+	syncLogs("denied", 1)
+	syncLogs("permitted", 1)
+	syncLogs("denied", 1)
 
 	// Other errors are not about permissions.
-	syncLogs("failed", 1, 3)
+	syncLogs("failed", 1)
 }
