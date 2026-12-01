@@ -125,19 +125,15 @@ func SyncContainers(
 				}
 
 				for _, container := range pod.Containers {
-					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, container.Started.Bool, false)
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
 				}
 
 				for _, container := range pod.SidecarContainers {
-					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, container.Started.Bool, false)
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
 				}
 
 				for _, container := range pod.InitContainers {
-					// Init containers have no started flag, but their logs
-					// remain available once they terminated.
-					terminated := container.State.String == "Terminated"
-					started := container.State.String == "Running" || terminated
-					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, started, terminated)
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
 				}
 			}
 		}
