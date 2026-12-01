@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/go-co-op/gocron"
 	"github.com/icinga/icinga-go-library/com"
 	"github.com/icinga/icinga-go-library/database"
+	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
@@ -25,12 +25,12 @@ var deletedPodIds = make(map[string]time.Time)
 const DeletedPodIdsTTL = 10 * time.Minute
 
 // SyncContainers consumes from the `upsertPods` and `deletePods` chans
-// concurrently and schedules a sync for each of the containers (drawn from
-// `upsertPods`) that periodically syncs the container logs to the database. When
-// pods are deleted, matching log syncs are stopped. Their container rows stay
-// until the soft-deleted pod is purged.
+// concurrently and starts a sync for each of the containers (drawn from
+// `upsertPods`) that streams the container logs to the database. When pods are
+// deleted, matching log syncs are stopped. Their container rows stay until the
+// soft-deleted pod is purged.
 func SyncContainers(
-	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset,
+	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset, logger *logging.Logger,
 	cfg ContainerLogsConfig, upsertPods <-chan database.Entity, deletePods <-chan any,
 ) {
 	type containerFingerprint struct {
@@ -47,11 +47,8 @@ func SyncContainers(
 	}
 
 	g.Go(func() error {
-		scheduler.SetMaxConcurrentJobs(MaxConcurrentJobs, gocron.WaitMode)
-		scheduler.TagsUnique()
-
-		scheduler.StartAsync()
-		defer scheduler.Stop()
+		syncsCtx, cancelSyncs := context.WithCancel(ctx)
+		defer cancelSyncs()
 
 		query := db.BuildSelectStmt(&schema.Container{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
 			` UNION ALL ` + db.BuildSelectStmt(&schema.InitContainer{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
@@ -105,9 +102,7 @@ func SyncContainers(
 
 							container := e.(*schema.Container)
 
-							if err := stopContainerLogSync(container.Uuid); err != nil {
-								return err
-							}
+							stopContainerLogSync(container.Uuid)
 						}
 					}
 				})
@@ -130,24 +125,19 @@ func SyncContainers(
 				}
 
 				for _, container := range pod.Containers {
-					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, container.Started.Bool); err != nil {
-						return err
-					}
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, container.Started.Bool, false)
 				}
 
 				for _, container := range pod.SidecarContainers {
-					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, container.Started.Bool); err != nil {
-						return err
-					}
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, container.Started.Bool, false)
 				}
 
 				for _, container := range pod.InitContainers {
 					// Init containers have no started flag, but their logs
 					// remain available once they terminated.
-					started := container.State.String == "Running" || container.State.String == "Terminated"
-					if err := scheduleContainerLogSync(ctx, db, clientset, pod, container.ContainerCommon, started); err != nil {
-						return err
-					}
+					terminated := container.State.String == "Terminated"
+					started := container.State.String == "Running" || terminated
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon, started, terminated)
 				}
 			}
 		}

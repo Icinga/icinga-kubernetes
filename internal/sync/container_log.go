@@ -7,29 +7,36 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-co-op/gocron"
 	"github.com/icinga/icinga-go-library/database"
+	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
 	"github.com/jmoiron/sqlx"
+	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 	kcorev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	kmetav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
 
-// scheduler runs the log sync of each container, tagged with its UUID.
-var scheduler = gocron.NewScheduler(time.UTC)
+var (
+	// containerLogSyncs holds the log sync of each container by its UUID until
+	// the sync has exited.
+	containerLogSyncs   = make(map[types.UUID]*containerLogSync)
+	containerLogSyncsMu sync.Mutex
+)
 
 const (
-	MaxConcurrentJobs int = 60
-	ScheduleInterval      = 10 * time.Second
-	maxChunkDuration      = 1 * time.Minute
-	maxChunkSize          = 1<<23 - 1 // Half of mediumblob, leaving room for COMPRESS() overhead
+	logWriteInterval = 10 * time.Second // Interval to write streamed logs and to retry failed log streams
+	maxChunkDuration = 1 * time.Minute
+	maxChunkSize     = 1<<23 - 1 // Half of mediumblob, leaving room for COMPRESS() overhead
 )
 
 type ContainerLogsConfig struct {
@@ -45,40 +52,116 @@ type containerLogSync struct {
 	chunk     *schema.ContainerLog
 	clientset *kubernetes.Clientset
 	db        *kdatabase.DB
+	log       *logging.Logger
 
-	// resumed is set once the sync has continued after the logs that are
-	// already in the database.
-	resumed bool
+	cancel context.CancelFunc
+	// Closed once the sync has exited.
+	done chan struct{}
+
+	// stopped is set once the sync has been stopped. Guarded by containerLogSyncsMu.
+	stopped bool
+	// finished is set if the sync has exited after its container terminated,
+	// rather than having been stopped. Guarded by containerLogSyncsMu.
+	finished bool
+
+	// final is set once the container has terminated, so that the sync exits
+	// after it has synced the remaining logs instead of reconnecting.
+	final atomic.Bool
 }
 
-// run syncs the logs of the container that were logged since the last run. It
-// is called every ScheduleInterval.
-func (cls *containerLogSync) run(ctx context.Context) error {
-	if !cls.resumed {
-		if err := cls.resumeSync(ctx); err != nil {
-			return err
+// run syncs the logs of the container until the sync is stopped or, if final is
+// set, the container's logs are synced. prev is the sync of the previous
+// container instance, if any.
+func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) error {
+	completed := false
+	defer func() {
+		containerLogSyncsMu.Lock()
+		defer containerLogSyncsMu.Unlock()
+
+		// A finished sync is kept, so that its terminated container isn't
+		// synced again.
+		cls.finished = completed && !cls.stopped
+		if !cls.finished && containerLogSyncs[cls.chunk.ContainerUuid] == cls {
+			delete(containerLogSyncs, cls.chunk.ContainerUuid)
 		}
 
-		cls.resumed = true
+		close(cls.done)
+	}()
+
+	// Wait for the stopped sync of the previous container instance, so that it
+	// doesn't write to the chunks this sync resumes.
+	if prev != nil {
+		select {
+		case <-prev.done:
+		case <-ctx.Done():
+			return nil
+		}
 	}
 
-	return cls.syncContainerLogs(ctx, false)
+	// wait logs err, if any, and waits for logWriteInterval. It reports false if
+	// the sync has been stopped in the meantime.
+	wait := func(err error) bool {
+		if err != nil && ctx.Err() == nil {
+			cls.log.Errorw("Cannot sync container logs", logging.Error(err))
+		}
+
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(logWriteInterval):
+			return true
+		}
+	}
+
+	// The sync is resumed initially, until that succeeds.
+	for {
+		if err := cls.resumeSync(ctx); err != nil {
+			if !wait(err) {
+				return nil
+			}
+
+			continue
+		}
+
+		// The stream ends when the container terminates or the connection
+		// drops, and is then reopened after the last read log line.
+		for {
+			// A sync that started after the container terminated has read all
+			// of its logs.
+			final := cls.final.Load()
+			err := cls.syncContainerLogs(ctx, false)
+			if err == nil && final {
+				completed = true
+
+				return nil
+			}
+
+			if !wait(err) {
+				return nil
+			}
+		}
+	}
 }
 
-// syncContainerLogs fetches the logs from the Kubernetes API for the given
-// container and syncs them to the database. If previous is set, the logs of the
-// last terminated instance of the container are synced instead.
+// syncContainerLogs streams the logs from the Kubernetes API for the given
+// container and syncs them to the database every logWriteInterval until the
+// stream ends. If previous is set, the logs of the last terminated instance of
+// the container are synced instead.
 func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous bool) error {
 	b := &logBuffer{cls: cls, before: *cls.chunk}
 
 	logOptions := &kcorev1.PodLogOptions{
 		Container:  cls.chunk.ContainerName,
+		Follow:     !previous,
 		Timestamps: true,
 		Previous:   previous,
 	}
 	if !cls.chunk.LastUpdate.Time().IsZero() {
 		logOptions.SinceTime = new(kmetav1.NewTime(cls.chunk.LastUpdate.Time()))
 	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	body, err := cls.clientset.CoreV1().Pods(cls.chunk.Namespace).GetLogs(cls.chunk.PodName, logOptions).Stream(ctx)
 	if err != nil {
@@ -92,24 +175,52 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous boo
 	}
 	defer func() { _ = body.Close() }()
 
-	r := bufio.NewReader(body)
-	for {
-		line, err := r.ReadString('\n')
-		if line != "" {
-			b.add(line)
+	lines, readErr := readLines(ctx, body)
+
+	ticker := time.NewTicker(logWriteInterval)
+	defer ticker.Stop()
+
+	// stop writes the logs read so far once the sync is stopped, as they can't
+	// be read again once the pod is deleted.
+	stop := func() error {
+		writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), logWriteInterval)
+		defer cancelWrite()
+		if err := b.write(writeCtx); err != nil {
+			cls.log.Errorw("Cannot write logs of stopped container", logging.Error(err))
 		}
 
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			*cls.chunk = b.before
-
-			return err
-		}
+		return ctx.Err()
 	}
 
-	return b.write(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return stop()
+		case <-ticker.C:
+			if err := b.write(ctx); err != nil {
+				return err
+			}
+		case line, ok := <-lines:
+			if !ok {
+				// Stopping the sync aborts the stream as well, so the end of
+				// the stream may be received before ctx.Done().
+				if ctx.Err() != nil {
+					return stop()
+				}
+
+				select {
+				case err := <-readErr:
+					*cls.chunk = b.before
+
+					return err
+				default:
+					return b.write(ctx)
+				}
+			}
+
+			b.add(line)
+		}
+	}
 }
 
 // resume seals the open log chunks of the container in the database and
@@ -314,31 +425,85 @@ func (b *logBuffer) add(line string) {
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
 }
 
-// stopContainerLogSync removes the log sync of the given container, if any.
-func stopContainerLogSync(containerUuid types.UUID) error {
-	if err := scheduler.RemoveByTag(containerUuid.String()); err != nil && !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
-		return err
-	}
+// readLines reads the lines of r in the background, as reading blocks until the
+// container logs the next line. The returned lines chan is closed once r is
+// exhausted, and a read error other than io.EOF is sent to the error chan.
+func readLines(ctx context.Context, r io.Reader) (<-chan string, <-chan error) {
+	lines := make(chan string)
+	readErr := make(chan error, 1)
 
-	return nil
+	go func() {
+		defer close(lines)
+
+		br := bufio.NewReader(r)
+		for {
+			line, err := br.ReadString('\n')
+			if line != "" {
+				select {
+				case lines <- line:
+				case <-ctx.Done():
+					return
+				}
+			}
+
+			if err != nil {
+				if err != io.EOF {
+					readErr <- err
+				}
+
+				return
+			}
+		}
+	}()
+
+	return lines, readErr
+}
+
+// stopContainerLogSync cancels the log sync of the given container, if any. A
+// running sync removes itself from containerLogSyncs once it has exited.
+func stopContainerLogSync(containerUuid types.UUID) {
+	containerLogSyncsMu.Lock()
+	defer containerLogSyncsMu.Unlock()
+
+	if cls, ok := containerLogSyncs[containerUuid]; ok {
+		if cls.finished {
+			delete(containerLogSyncs, containerUuid)
+		}
+
+		cls.stopped = true
+		cls.cancel()
+	}
 }
 
 // scheduleContainerLogSync starts a log sync for the given container if it has
-// started and has none yet, and stops its sync if it hasn't started.
+// started and has none yet, and stops its sync if it hasn't started. Terminated
+// is only set for init containers, whose logs are synced once more after they
+// terminated.
 func scheduleContainerLogSync(
-	ctx context.Context, db *kdatabase.DB, clientset *kubernetes.Clientset,
-	pod *schema.Pod, container schema.ContainerCommon, started bool,
-) error {
+	ctx context.Context, g *errgroup.Group, db *kdatabase.DB, clientset *kubernetes.Clientset, logger *logging.Logger,
+	pod *schema.Pod, container schema.ContainerCommon, started, terminated bool,
+) {
 	if !started {
-		return stopContainerLogSync(container.Uuid)
+		stopContainerLogSync(container.Uuid)
+
+		return
 	}
 
-	_, err := scheduler.FindJobsByTag(container.Uuid.String())
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, gocron.ErrJobNotFoundWithTag) {
-		return err
+	containerLogSyncsMu.Lock()
+	s, exists := containerLogSyncs[container.Uuid]
+	// syncRunning is set if s takes care of the container in its current
+	// state, so that no new sync is needed. A stopped sync may still be running
+	// until it has exited, and a finished sync is only kept until its container
+	// runs again.
+	syncRunning := exists && !s.stopped && (terminated || !s.finished)
+	containerLogSyncsMu.Unlock()
+
+	if syncRunning {
+		if terminated {
+			s.final.Store(true)
+		}
+
+		return
 	}
 
 	containerLog := &schema.ContainerLog{
@@ -350,17 +515,33 @@ func scheduleContainerLogSync(
 		Sealed:        types.MakeBool(false),
 	}
 
+	syncCtx, cancel := context.WithCancel(ctx)
 	cls := &containerLogSync{
 		chunk:     containerLog,
 		clientset: clientset,
 		db:        db,
+		log: logging.NewLogger(
+			logger.With(
+				zap.String("namespace", pod.Namespace),
+				zap.String("pod", pod.Name),
+				zap.String("container", container.Name),
+			),
+			logger.Interval(),
+		),
+		cancel: cancel,
+		done:   make(chan struct{}),
 	}
+	cls.final.Store(terminated)
 
-	_, err = scheduler.Every(ScheduleInterval.String()).Tag(container.Uuid.String()).Do(func() error {
-		return cls.run(ctx)
+	containerLogSyncsMu.Lock()
+	containerLogSyncs[container.Uuid] = cls
+	containerLogSyncsMu.Unlock()
+
+	g.Go(func() error {
+		defer cancel()
+
+		return cls.run(syncCtx, s)
 	})
-
-	return err
 }
 
 // warmupContainerLogs seals all open log chunks in the database, so that they
