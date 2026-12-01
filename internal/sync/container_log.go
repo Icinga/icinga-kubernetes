@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/types"
+	"github.com/icinga/icinga-kubernetes/internal/cluster"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
 	"github.com/jmoiron/sqlx"
@@ -34,9 +36,12 @@ var (
 )
 
 const (
-	logWriteInterval = 10 * time.Second // Interval to write streamed logs and to retry failed log streams
+	// Interval to write streamed logs and to retry failed log streams
+	logWriteInterval = 10 * time.Second
+	// Maximum timespan a chunk can cover
 	maxChunkDuration = 1 * time.Minute
-	maxChunkSize     = 1<<23 - 1 // Half of mediumblob, leaving room for COMPRESS() overhead
+	// Half of mediumblob, leaving room for COMPRESS() overhead
+	maxChunkSize = 1<<23 - 1
 )
 
 type ContainerLogsConfig struct {
@@ -478,6 +483,10 @@ func stopContainerLogSync(containerUuid types.UUID) {
 	defer containerLogSyncsMu.Unlock()
 
 	if cls, ok := containerLogSyncs[containerUuid]; ok {
+		// A running sync stays in the map until run has exited and removed it,
+		// so that a new sync of the container gets it as prev and waits for it
+		// instead of writing to the same chunks concurrently. A finished sync
+		// has already exited and kept itself in the map, so remove it here.
 		if cls.finished {
 			delete(containerLogSyncs, containerUuid)
 		}
@@ -556,12 +565,16 @@ func scheduleContainerLogSync(
 	})
 }
 
-// warmupContainerLogs seals all open log chunks in the database, so that they
-// are never appended to again. Each sync continues after them on its own, see
-// resume.
+// warmupContainerLogs seals all open log chunks of the current cluster in the
+// database, so that they are never appended to again. Each sync continues after
+// them on its own, see resume.
 func warmupContainerLogs(ctx context.Context, db *kdatabase.DB) error {
-	if _, err := db.ExecContext(ctx, sealStmt); err != nil {
-		return database.CantPerformQuery(err, sealStmt)
+	stmt := db.Rebind(sealStmt + fmt.Sprintf(
+		` AND "pod_uuid" IN (SELECT "uuid" FROM %q WHERE "cluster_uuid" = ?)`,
+		database.TableName(&schema.Pod{}),
+	))
+	if _, err := db.ExecContext(ctx, stmt, cluster.ClusterUuidFromContext(ctx)); err != nil {
+		return database.CantPerformQuery(err, stmt)
 	}
 
 	return nil
