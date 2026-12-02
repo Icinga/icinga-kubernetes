@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/types"
@@ -87,7 +88,7 @@ func (c *ContainerCommon) Relations() []kdatabase.Relation {
 		// if the logs aren't deleted before removing the container, since any
 		// error can interrupt the deletion process of the logs when using the
 		// `on success` mechanism.
-		kdatabase.HasOne(ContainerLog{}, fk),
+		kdatabase.HasMany([]ContainerLog(nil), fk),
 		kdatabase.HasMany([]PrometheusContainerMetric(nil), fk),
 	}
 }
@@ -230,7 +231,17 @@ type ContainerLog struct {
 }
 
 func (cl ContainerLog) ID() database.ID {
-	return cl.ContainerUuid
+	return compoundId{id: cl.ContainerUuid.String() + strconv.FormatInt(cl.ChunkStart.Time().UnixMilli(), 10)}
+}
+
+// ChunkStarted reports whether the chunk has a start, i.e. has been started.
+func (cl ContainerLog) ChunkStarted() bool {
+	return !cl.ChunkStart.Time().IsZero()
+}
+
+// IsSealed reports whether the chunk is sealed, i.e. compressed and never appended to again.
+func (cl ContainerLog) IsSealed() bool {
+	return cl.Sealed.Bool
 }
 
 type ContainerStateReasonAndMessage [2]string

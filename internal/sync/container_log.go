@@ -376,7 +376,7 @@ func (b *logBuffer) flush() {
 func (b *logBuffer) rotate() {
 	b.flush()
 
-	if !b.cls.chunk.ChunkStart.Time().IsZero() && !b.cls.chunk.Sealed.Bool {
+	if b.cls.chunk.ChunkStarted() && !b.cls.chunk.IsSealed() {
 		b.completed = append(b.completed, b.cls.chunk.ChunkStart)
 	}
 }
@@ -394,7 +394,7 @@ func (b *logBuffer) write(ctx context.Context) error {
 	b.before = *b.cls.chunk
 
 	// The current chunk is complete as well once its time slot is over.
-	current := !b.cls.chunk.ChunkStart.Time().IsZero() && !b.cls.chunk.Sealed.Bool &&
+	current := b.cls.chunk.ChunkStarted() && !b.cls.chunk.IsSealed() &&
 		!time.Now().Before(chunkSlotEnd(b.cls.chunk.ChunkStart))
 	if current {
 		b.completed = append(b.completed, b.cls.chunk.ChunkStart)
@@ -437,7 +437,7 @@ func (b *logBuffer) add(line string) {
 		b.cls.chunk.ChunkStart = types.UnixMilli(slot)
 		b.cls.chunk.Size = 0
 		b.cls.chunk.Sealed = types.MakeBool(false)
-	} else if b.cls.chunk.Sealed.Bool || (b.cls.chunk.Size > 0 && b.cls.chunk.Size+len(msg) > maxChunkSize) {
+	} else if b.cls.chunk.IsSealed() || (b.cls.chunk.Size > 0 && b.cls.chunk.Size+len(msg) > maxChunkSize) {
 		// The chunk is full or already sealed, so continue in a new chunk within
 		// the same time slot that starts at the timestamp of the current line.
 		b.rotate()
