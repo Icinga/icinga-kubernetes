@@ -121,7 +121,9 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 		}
 	}
 
-	// The sync is resumed initially, until that succeeds.
+	// The sync is resumed initially and after each error, so that the chunks
+	// completed before it are sealed and the sync continues after the logs that
+	// are actually in the database.
 	for {
 		if err := cls.resumeSync(ctx); err != nil {
 			if !wait(err) {
@@ -146,6 +148,10 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 
 			if !wait(err) {
 				return nil
+			}
+
+			if err != nil {
+				break
 			}
 		}
 	}
@@ -307,6 +313,9 @@ const appendLogsStmt = `INSERT INTO "container_log"
 // sealStmt compresses all open chunks.
 const sealStmt = `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed" = 'y' WHERE "sealed" = 'n'`
 
+// errChunkSealed is returned if logs could not be appended to a sealed chunk.
+var errChunkSealed = errors.New("cannot append logs to a sealed chunk")
+
 // appendLogs appends the given chunks in a single transaction, so that either
 // all or none of them are written.
 func appendLogs(ctx context.Context, db *kdatabase.DB, chunks []schema.ContainerLog) error {
@@ -316,8 +325,17 @@ func appendLogs(ctx context.Context, db *kdatabase.DB, chunks []schema.Container
 
 	return db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
 		for _, c := range chunks {
-			if _, err := tx.NamedExecContext(ctx, appendLogsStmt, c); err != nil {
+			rs, err := tx.NamedExecContext(ctx, appendLogsStmt, c)
+			if err != nil {
 				return database.CantPerformQuery(err, appendLogsStmt)
+			}
+
+			// No row is affected if the chunk is sealed, e.g. by the warmup of
+			// another instance, as appendLogsStmt then leaves it unchanged.
+			if n, err := rs.RowsAffected(); err != nil {
+				return database.CantPerformQuery(err, appendLogsStmt)
+			} else if n == 0 {
+				return errChunkSealed
 			}
 		}
 
@@ -377,7 +395,7 @@ func (b *logBuffer) write(ctx context.Context) error {
 
 	// The current chunk is complete as well once its time slot is over.
 	current := !b.cls.chunk.ChunkStart.Time().IsZero() && !b.cls.chunk.Sealed.Bool &&
-		!time.Now().Before(b.cls.chunk.ChunkStart.Time().Truncate(maxChunkDuration).Add(maxChunkDuration))
+		!time.Now().Before(chunkSlotEnd(b.cls.chunk.ChunkStart))
 	if current {
 		b.completed = append(b.completed, b.cls.chunk.ChunkStart)
 	}
@@ -414,7 +432,7 @@ func (b *logBuffer) add(line string) {
 		b.caughtUp = true
 	}
 
-	if slot := ts.Truncate(maxChunkDuration); !slot.Equal(b.cls.chunk.ChunkStart.Time().Truncate(maxChunkDuration)) {
+	if slot := chunkSlotStart(types.UnixMilli(ts)); slot.After(chunkSlotStart(b.cls.chunk.ChunkStart)) {
 		b.rotate()
 		b.cls.chunk.ChunkStart = types.UnixMilli(slot)
 		b.cls.chunk.Size = 0
@@ -438,6 +456,16 @@ func (b *logBuffer) add(line string) {
 	b.logs.WriteString(msg)
 	b.cls.chunk.Size += len(msg)
 	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
+}
+
+// chunkSlotStart returns the start of the time slot of the chunk that starts at start.
+func chunkSlotStart(start types.UnixMilli) time.Time {
+	return start.Time().Truncate(maxChunkDuration)
+}
+
+// chunkSlotEnd returns the end of the time slot of the chunk that starts at start.
+func chunkSlotEnd(start types.UnixMilli) time.Time {
+	return chunkSlotStart(start).Add(maxChunkDuration)
 }
 
 // truncateLine cuts line to at most n bytes without splitting the rune at the
