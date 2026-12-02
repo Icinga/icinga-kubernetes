@@ -169,7 +169,7 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous boo
 	// container whose chunks the cleanup already deleted would get its whole
 	// log re-read on each resume.
 	since := time.Now().Add(-ContainerLogRetention)
-	if lastUpdate := cls.chunk.LastUpdate.Time(); lastUpdate.After(since) {
+	if lastUpdate := time.Unix(0, cls.chunk.LastUpdate); lastUpdate.After(since) {
 		since = lastUpdate
 	}
 	logOptions := &kcorev1.PodLogOptions{
@@ -422,11 +422,14 @@ func (b *logBuffer) add(line string) {
 		return
 	}
 
-	// A resumed stream starts with the lines up to LastUpdate that are already
-	// written. Once a newer line has been read, a line with the same timestamp
-	// as the line before it is new as well.
+	// SinceTime is sent with only second precision, so a resumed stream starts
+	// with lines that are already written. Skip lines up to LastUpdate until the
+	// first newer one. All lines after it are new, whatever their timestamp.
+	// This also skips lines that weren't written yet but aren't newer than
+	// LastUpdate, i.e. ones from the same nanosecond, or older ones after a
+	// clock step, as they can't be told apart from written ones.
 	if !b.caughtUp {
-		if !ts.After(b.cls.chunk.LastUpdate.Time()) {
+		if ts.UnixNano() <= b.cls.chunk.LastUpdate {
 			return
 		}
 		b.caughtUp = true
@@ -455,7 +458,9 @@ func (b *logBuffer) add(line string) {
 	}
 	b.logs.WriteString(msg)
 	b.cls.chunk.Size += len(msg)
-	b.cls.chunk.LastUpdate = types.UnixMilli(ts)
+	// A line can be older than the one before it, e.g. after a clock step, but
+	// LastUpdate must not go back, as a resume would then add lines again.
+	b.cls.chunk.LastUpdate = max(b.cls.chunk.LastUpdate, ts.UnixNano())
 }
 
 // chunkSlotStart returns the start of the time slot of the chunk that starts at start.

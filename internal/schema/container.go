@@ -221,9 +221,11 @@ type ContainerLog struct {
 	ChunkStart    types.UnixMilli
 	Logs          string
 	// Uncompressed size of the logs in bytes.
-	Size       int
-	Sealed     types.Bool
-	LastUpdate types.UnixMilli
+	Size   int
+	Sealed types.Bool
+	// Timestamp of the last log line in nanoseconds, so that a resumed sync can
+	// tell the already written lines from the new ones.
+	LastUpdate int64
 
 	Namespace     string `db:"-"`
 	PodName       string `db:"-"`

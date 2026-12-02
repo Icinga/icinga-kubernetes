@@ -573,6 +573,7 @@ func main() {
 				Table:  "container_log",
 				PK:     []string{"container_uuid", "chunk_start"},
 				Column: "last_update",
+				Unit:   time.Nanosecond,
 			},
 			kdatabase.WithInterval(time.Minute),
 			kdatabase.WithRetention(sync.ContainerLogRetention),

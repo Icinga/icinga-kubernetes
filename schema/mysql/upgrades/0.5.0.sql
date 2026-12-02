@@ -200,5 +200,9 @@ ALTER TABLE container_log
     ALTER COLUMN size DROP DEFAULT,
     ALTER COLUMN sealed DROP DEFAULT;
 
+-- The last update of a container log chunk is now the timestamp of its last
+-- log line in nanoseconds instead of milliseconds.
+UPDATE container_log SET last_update = last_update * 1000000;
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);
