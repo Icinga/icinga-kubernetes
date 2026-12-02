@@ -1,19 +1,60 @@
 package sync
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/creasty/defaults"
+	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
+	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
+	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
+
+// TestAppendLogsToSealedChunk checks that appending to a sealed chunk, which
+// leaves the row unchanged, is reported instead of silently dropping the logs.
+func TestAppendLogsToSealedChunk(t *testing.T) {
+	cfg := &database.Config{}
+	if err := defaults.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	db, err := kdatabase.NewFromConfig(cfg, logging.NewLogger(zap.NewNop().Sugar(), time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	mocked := sqlx.NewDb(conn, database.MySQL)
+	mocked.Mapper = db.Mapper
+	_ = db.Close()
+	db.DB.DB = mocked
+
+	mock.ExpectBegin()
+	mock.ExpectExec(`INSERT INTO "container_log"`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	err = appendLogs(context.Background(), db, []schema.ContainerLog{{Logs: "lost\n", Size: 5}})
+	if !errors.Is(err, errChunkSealed) {
+		t.Errorf("appendLogs() = %v, want %v", err, errChunkSealed)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
+	}
+}
 
 func TestTruncateLine(t *testing.T) {
 	tests := []struct {
