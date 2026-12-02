@@ -440,7 +440,7 @@ func (db *DB) replaceRelationsStreamed(
 			}
 
 			u := upserts[table]
-			if err := db.replaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
+			if err := db.ReplaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
 				return err
 			}
 
@@ -451,12 +451,13 @@ func (db *DB) replaceRelationsStreamed(
 	return ctx.Err()
 }
 
-// replaceRows deletes the rows of rel whose foreign key is one of ids and
-// upserts rows in their place with stmt, in one transaction. stmt is the upsert
-// statement for the entity of rel, as built by BuildUpsertStmt, and
-// placeholders is its number of placeholders. It does so under the semaphore
-// of the table of rel, like the bulk writes to that table.
-func (db *DB) replaceRows(
+// ReplaceRows deletes the rows of rel whose foreign key is one of ids and
+// writes rows in their place with stmt, in one transaction. stmt is an insert
+// or upsert statement for the entity of rel, as built by BuildInsertStmt or
+// BuildUpsertStmt, and placeholders is its number of placeholders. It does so
+// under the semaphore of the table of rel, like the bulk writes to that table.
+// It does not write the relations of rows.
+func (db *DB) ReplaceRows(
 	ctx context.Context, rel Relation, ids []any, rows []database.Entity, stmt string, placeholders int,
 ) error {
 	query := db.BuildDeleteStmt(rel)
