@@ -3,7 +3,6 @@ package multiplex
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -44,7 +43,8 @@ type channelMultiplexer[T any] struct {
 	in       []<-chan T
 	out      []chan<- T
 	outAdded []chan<- T
-	started  atomic.Bool
+	started  bool
+	mu       sync.Mutex
 }
 
 func (mux *channelMultiplexer[T]) In() chan<- T {
@@ -55,7 +55,10 @@ func (mux *channelMultiplexer[T]) In() chan<- T {
 }
 
 func (mux *channelMultiplexer[T]) AddIn(channel <-chan T) {
-	if mux.started.Load() {
+	mux.mu.Lock()
+	defer mux.mu.Unlock()
+
+	if mux.started {
 		panic("channelMultiplexer already started")
 	}
 
@@ -63,7 +66,10 @@ func (mux *channelMultiplexer[T]) AddIn(channel <-chan T) {
 }
 
 func (mux *channelMultiplexer[T]) Out() <-chan T {
-	if mux.started.Load() {
+	mux.mu.Lock()
+	defer mux.mu.Unlock()
+
+	if mux.started {
 		panic("channelMultiplexer already started")
 	}
 
@@ -74,7 +80,10 @@ func (mux *channelMultiplexer[T]) Out() <-chan T {
 }
 
 func (mux *channelMultiplexer[T]) AddOut(channel chan<- T) {
-	if mux.started.Load() {
+	mux.mu.Lock()
+	defer mux.mu.Unlock()
+
+	if mux.started {
 		panic("channelMultiplexer already started")
 	}
 
@@ -82,7 +91,13 @@ func (mux *channelMultiplexer[T]) AddOut(channel chan<- T) {
 }
 
 func (mux *channelMultiplexer[T]) Run(ctx context.Context) error {
-	if mux.started.Swap(true) {
+	mux.mu.Lock()
+	started := mux.started
+	mux.started = true
+	mux.mu.Unlock()
+
+	// Panic only after unlocking, so that a recovered panic doesn't leave mu held.
+	if started {
 		panic("channelMultiplexer already started")
 	}
 

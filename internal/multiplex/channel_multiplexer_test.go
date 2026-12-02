@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 )
@@ -125,6 +126,35 @@ func TestChannelMultiplexerClosesChannelsFromOut(t *testing.T) {
 			t.Error("Run didn't close the channel from Out")
 		}
 	})
+}
+
+// TestConcurrentChannelRegistration covers Out, AddOut and AddIn, which used
+// to append without a lock, so concurrent registrations could drop a channel.
+// It only detects the race when run with -race, as it asserts nothing itself.
+func TestConcurrentChannelRegistration(t *testing.T) {
+	mux := NewChannelMux[int]()
+
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			mux.Out()
+		})
+	}
+	wg.Wait()
+
+	for range 2 {
+		wg.Go(func() {
+			mux.AddOut(make(chan int))
+		})
+	}
+	wg.Wait()
+
+	for range 2 {
+		wg.Go(func() {
+			mux.AddIn(make(chan int))
+		})
+	}
+	wg.Wait()
 }
 
 // requireReturnedNil fails the test unless Run has returned nil by the time all
