@@ -374,10 +374,27 @@ type replacement struct {
 // these. It replaces the rows of a bulk of entities in one transaction per
 // table, so readers never see them missing in between. It handles one bulk
 // after the other, so the rows of a later version of an entity are never
-// replaced by those of an earlier one.
+// replaced by those of an earlier one. Like UpsertStreamed, it logs the rows
+// upserted into each table until the stream ends.
 func (db *DB) replaceRelationsStreamed(
 	ctx context.Context, relations map[string]Relation, entities <-chan database.Entity,
 ) error {
+	// The upsert statement of each table is built once and also labels the log
+	// of the rows it upserts, which runs until the stream ends.
+	type upsert struct {
+		stmt         string
+		placeholders int
+		rows         com.Counter
+	}
+	upserts := make(map[string]*upsert, len(relations))
+	for table, rel := range relations {
+		u := &upsert{}
+		u.stmt, u.placeholders = db.BuildUpsertStmt(rel.NewEntity())
+		//goland:noinspection GoDeferInLoop
+		defer db.Log(ctx, u.stmt, &u.rows).Stop()
+		upserts[table] = u
+	}
+
 	for bulk := range com.Bulk(ctx, entities, db.Options.MaxPlaceholdersPerStatement, com.NeverSplit[database.Entity]) {
 		// A bulk can hold several versions of an entity. Only the last one
 		// counts, as the rows only earlier versions have would be kept otherwise.
@@ -419,9 +436,12 @@ func (db *DB) replaceRelationsStreamed(
 				rows = append(rows, r.rows...)
 			}
 
-			if err := db.replaceRows(ctx, rel, ids, rows); err != nil {
+			u := upserts[table]
+			if err := db.replaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
 				return err
 			}
+
+			u.rows.Add(uint64(len(rows)))
 		}
 	}
 
@@ -429,8 +449,13 @@ func (db *DB) replaceRelationsStreamed(
 }
 
 // replaceRows deletes the rows of rel whose foreign key is one of ids and
-// upserts rows in their place, in one transaction.
-func (db *DB) replaceRows(ctx context.Context, rel Relation, ids []any, rows []database.Entity) error {
+// upserts rows in their place with stmt, in one transaction. stmt is the upsert
+// statement for the entity of rel, as built by BuildUpsertStmt, and
+// placeholders is its number of placeholders. It does so under the semaphore
+// of the table of rel, like the bulk writes to that table.
+func (db *DB) replaceRows(
+	ctx context.Context, rel Relation, ids []any, rows []database.Entity, stmt string, placeholders int,
+) error {
 	query := db.BuildDeleteStmt(rel)
 	deleteStmt, args, err := sqlx.In(query, ids)
 	if err != nil {
@@ -438,7 +463,11 @@ func (db *DB) replaceRows(ctx context.Context, rel Relation, ids []any, rows []d
 	}
 	deleteStmt = db.Rebind(deleteStmt)
 
-	upsertStmt, placeholders := db.BuildUpsertStmt(rel.NewEntity())
+	sem := db.GetSemaphoreForTable(database.TableName(rel))
+	if err := sem.Acquire(ctx, 1); err != nil {
+		return errors.Wrap(err, "cannot acquire semaphore")
+	}
+	defer sem.Release(1)
 
 	return retry.WithBackoff(
 		ctx,
@@ -449,8 +478,8 @@ func (db *DB) replaceRows(ctx context.Context, rel Relation, ids []any, rows []d
 				}
 
 				for chunk := range slices.Chunk(rows, db.BatchSizeByPlaceholders(placeholders)) {
-					if _, err := tx.NamedExecContext(ctx, upsertStmt, chunk); err != nil {
-						return database.CantPerformQuery(err, upsertStmt)
+					if _, err := tx.NamedExecContext(ctx, stmt, chunk); err != nil {
+						return database.CantPerformQuery(err, stmt)
 					}
 				}
 
