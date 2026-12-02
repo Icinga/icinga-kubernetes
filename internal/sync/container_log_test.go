@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,25 @@ func TestAppendLogsToSealedChunk(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestAddSkipsWrittenLinesAfterResume checks that a line whose timestamp was
+// stored as LastUpdate is not added again after a resume, while a line just one
+// nanosecond later still is.
+func TestAddSkipsWrittenLinesAfterResume(t *testing.T) {
+	const written = "2026-11-11T10:00:00.123456789Z"
+	ts, err := time.Parse(time.RFC3339Nano, written)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	b := &logBuffer{cls: &containerLogSync{chunk: &schema.ContainerLog{LastUpdate: ts.UnixNano()}}}
+	b.add(written + " written\n")
+	b.add("2026-11-11T10:00:00.12345679Z new\n")
+
+	if got := b.logs.String(); strings.Contains(got, "written") || !strings.Contains(got, "new") {
+		t.Errorf("buffered logs = %q, want only the new line", got)
 	}
 }
 

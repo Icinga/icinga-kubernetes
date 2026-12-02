@@ -31,6 +31,8 @@ type DefaultCleaner struct {
 	// ClusterUuid, if valid, restricts the cleanup to the rows of that cluster
 	// and requires a cluster_uuid column in the table.
 	ClusterUuid types.UUID
+	// Unit of the time column, milliseconds if not set.
+	Unit time.Duration
 }
 
 // buildStmt assembles the cleanup statement for the specified database driver
@@ -66,6 +68,12 @@ func (c *DefaultCleaner) cleanup(ctx context.Context, db *DB, retention time.Dur
 	query := db.Rebind(c.buildStmt(db.DriverName(), batchSize))
 	olderThan := time.Now().Add(-retention)
 
+	unit := c.Unit
+	if unit == 0 {
+		unit = time.Millisecond
+	}
+	where := cleanupWhere{Time: olderThan.UnixNano() / int64(unit), ClusterUuid: c.ClusterUuid}
+
 	defer db.Log(ctx, query, &counter).Stop()
 
 	for {
@@ -74,10 +82,7 @@ func (c *DefaultCleaner) cleanup(ctx context.Context, db *DB, retention time.Dur
 		if err := retry.WithBackoff(
 			ctx,
 			func(ctx context.Context) error {
-				rs, err := db.NamedExecContext(ctx, query, cleanupWhere{
-					Time:        types.UnixMilli(olderThan),
-					ClusterUuid: c.ClusterUuid,
-				})
+				rs, err := db.NamedExecContext(ctx, query, where)
 				if err != nil {
 					return database.CantPerformQuery(err, query)
 				}
@@ -154,7 +159,7 @@ func (c *CascadeCleaner) cleanup(ctx context.Context, db *DB, retention time.Dur
 }
 
 type cleanupWhere struct {
-	Time        types.UnixMilli
+	Time        int64
 	ClusterUuid types.UUID
 }
 
