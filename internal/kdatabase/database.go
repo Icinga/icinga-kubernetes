@@ -367,12 +367,36 @@ type replacement struct {
 	rows []database.Entity
 }
 
+// batchReplacements splits replacements into batches of at most maxIds
+// entities and maxRows rows. An entity is never split, so a larger one gets
+// its own batch. Entities without rows only count towards maxIds.
+func batchReplacements(replacements []replacement, maxIds, maxRows int) [][]replacement {
+	var batches [][]replacement
+	var batch []replacement
+	rows := 0
+	for _, r := range replacements {
+		n := len(r.rows)
+		if len(batch) > 0 && (len(batch) >= maxIds || (n > 0 && rows+n > maxRows)) {
+			batches = append(batches, batch)
+			batch, rows = nil, 0
+		}
+
+		batch = append(batch, r)
+		rows += n
+	}
+
+	if len(batch) > 0 {
+		batches = append(batches, batch)
+	}
+
+	return batches
+}
+
 // replaceRelationsStreamed replaces the rows of each relation in relations,
 // keyed by table, that reference one of entities with the related entities of
-// these. It replaces the rows of a bulk of entities in one transaction per
-// table, so readers never see them missing in between. It handles one bulk
-// after the other, so the rows of a later version of an entity are never
-// replaced by those of an earlier one. Like UpsertStreamed, it logs the rows
+// these. Each batch of entities is replaced in one transaction per table, so
+// readers never see an entity's rows missing. Batches run in order, so a later
+// version of an entity always wins. Like UpsertStreamed, it logs the rows
 // upserted into each table until the stream ends.
 func (db *DB) replaceRelationsStreamed(
 	ctx context.Context, relations map[string]Relation, entities <-chan database.Entity,
@@ -432,19 +456,24 @@ func (db *DB) replaceRelationsStreamed(
 		}
 
 		for table, rel := range relations {
-			ids := make([]any, 0, len(replacements[table]))
-			var rows []database.Entity
-			for _, r := range replacements[table] {
-				ids = append(ids, r.id)
-				rows = append(rows, r.rows...)
-			}
-
 			u := upserts[table]
-			if err := db.ReplaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
-				return err
-			}
+			batches := batchReplacements(
+				replacements[table], db.Options.MaxPlaceholdersPerStatement, db.Options.MaxRowsPerTransaction,
+			)
+			for _, batch := range batches {
+				ids := make([]any, 0, len(batch))
+				var rows []database.Entity
+				for _, r := range batch {
+					ids = append(ids, r.id)
+					rows = append(rows, r.rows...)
+				}
 
-			u.rows.Add(uint64(len(rows)))
+				if err := db.ReplaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
+					return err
+				}
+
+				u.rows.Add(uint64(len(rows)))
+			}
 		}
 	}
 
