@@ -2,8 +2,10 @@ package kdatabase
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/icinga/icinga-go-library/backoff"
@@ -19,9 +21,67 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// maxIdsPerReplaceDelete is the maximum number of ids in one DELETE of
+// ReplaceRows. With thousands of ids, MySQL and MariaDB scan the whole table
+// instead of using the index of the foreign key. That locks far more rows, so
+// concurrent replacements wait on or deadlock each other.
+const maxIdsPerReplaceDelete = 100
+
 // DB is a wrapper around database.DB with additional relation handling.
 type DB struct {
 	*database.DB
+
+	// replaceTxOptions are the options of the transactions of ReplaceRows, as
+	// chosen by SetUpReplaceIsolation. nil uses the default isolation level.
+	replaceTxOptions *sql.TxOptions
+}
+
+// SetUpReplaceIsolation chooses the isolation level of the transactions of
+// ReplaceRows and returns it. It is READ COMMITTED, which takes no gap locks,
+// so concurrent replacements deadlock far less than at REPEATABLE READ, the
+// default of MySQL and MariaDB. Both reject writes to InnoDB at READ COMMITTED
+// with statement-based binary logging though, so then it keeps the default.
+// Call it once the database is reachable and before rows are replaced. On
+// error, the default level stays.
+func (db *DB) SetUpReplaceIsolation(ctx context.Context) (sql.IsolationLevel, error) {
+	var logBin, binlogFormat string
+
+	if db.DriverName() == database.MySQL {
+		var vars []struct {
+			Name  string `db:"Variable_name"`
+			Value string `db:"Value"`
+		}
+		// SHOW returns no row instead of an error for an unknown variable.
+		if err := db.SelectContext(
+			ctx, &vars, `SHOW SESSION VARIABLES WHERE Variable_name IN ('log_bin', 'binlog_format')`,
+		); err != nil {
+			return sql.LevelDefault, errors.Wrap(err, "cannot query binary logging variables")
+		}
+
+		for _, v := range vars {
+			switch v.Name {
+			case "log_bin":
+				logBin = v.Value
+			case "binlog_format":
+				binlogFormat = v.Value
+			}
+		}
+	}
+
+	level := replaceIsolation(db.DriverName(), logBin, binlogFormat)
+	db.replaceTxOptions = &sql.TxOptions{Isolation: level}
+
+	return level, nil
+}
+
+// replaceIsolation returns the isolation level for ReplaceRows, given the
+// values of log_bin and binlog_format for MySQL. See SetUpReplaceIsolation.
+func replaceIsolation(driverName, logBin, binlogFormat string) sql.IsolationLevel {
+	if driverName == database.MySQL && strings.EqualFold(logBin, "ON") && strings.EqualFold(binlogFormat, "STATEMENT") {
+		return sql.LevelDefault
+	}
+
+	return sql.LevelReadCommitted
 }
 
 // NewFromConfig returns a new DB for the database configured in cfg. It uses
@@ -486,15 +546,27 @@ func (db *DB) replaceRelationsStreamed(
 // BuildUpsertStmt, and placeholders is its number of placeholders. It does so
 // under the semaphore of the table of rel, like the bulk writes to that table.
 // It does not write the relations of rows.
+//
+// The delete is split into statements of at most maxIdsPerReplaceDelete ids,
+// and the transaction uses the isolation level of SetUpReplaceIsolation.
 func (db *DB) ReplaceRows(
 	ctx context.Context, rel Relation, ids []any, rows []database.Entity, stmt string, placeholders int,
 ) error {
-	query := db.BuildDeleteStmt(rel)
-	deleteStmt, args, err := sqlx.In(query, ids)
-	if err != nil {
-		return errors.Wrapf(err, "cannot build placeholders for %q", query)
+	type deleteStmt struct {
+		stmt string
+		args []any
 	}
-	deleteStmt = db.Rebind(deleteStmt)
+
+	query := db.BuildDeleteStmt(rel)
+	deletes := make([]deleteStmt, 0, (len(ids)+maxIdsPerReplaceDelete-1)/maxIdsPerReplaceDelete)
+	for chunk := range slices.Chunk(ids, maxIdsPerReplaceDelete) {
+		s, args, err := sqlx.In(query, chunk)
+		if err != nil {
+			return errors.Wrapf(err, "cannot build placeholders for %q", query)
+		}
+
+		deletes = append(deletes, deleteStmt{db.Rebind(s), args})
+	}
 
 	sem := db.GetSemaphoreForTable(database.TableName(rel))
 	if err := sem.Acquire(ctx, 1); err != nil {
@@ -505,9 +577,11 @@ func (db *DB) ReplaceRows(
 	return retry.WithBackoff(
 		ctx,
 		func(ctx context.Context) error {
-			return db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
-				if _, err := tx.ExecContext(ctx, deleteStmt, args...); err != nil {
-					return database.CantPerformQuery(err, query)
+			return db.ExecTx(ctx, db.replaceTxOptions, func(ctx context.Context, tx *sqlx.Tx) error {
+				for _, d := range deletes {
+					if _, err := tx.ExecContext(ctx, d.stmt, d.args...); err != nil {
+						return database.CantPerformQuery(err, query)
+					}
 				}
 
 				for chunk := range slices.Chunk(rows, db.BatchSizeByPlaceholders(placeholders)) {
