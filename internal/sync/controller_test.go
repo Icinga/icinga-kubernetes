@@ -228,3 +228,37 @@ func TestControllerVanished(t *testing.T) {
 		t.Fatalf("expected %v to have vanished, got %v", expected, ids)
 	}
 }
+
+// TestControllerEnqueueUnreadable checks that enqueue reports an object that
+// is not a kmetav1.Object as an error and queues nothing, rather than
+// panicking. The objects are cache.ExplicitKeys, which the key function
+// accepts, so that only the object type can fail.
+func TestControllerEnqueueUnreadable(t *testing.T) {
+	tests := []struct {
+		name string
+		obj  any
+	}{
+		{"UnknownType", cache.ExplicitKey("default/pod")},
+		{"TombstoneOfUnknownType", cache.DeletedFinalStateUnknown{
+			Key: "default/pod",
+			Obj: cache.ExplicitKey("default/pod"),
+		}},
+	}
+
+	c := NewController(nil, nil, logging.NewLogger(zap.NewNop().Sugar(), time.Second), nil)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			queue := workqueue.NewTypedRateLimitingQueue[KChange](workqueue.DefaultTypedControllerRateLimiter[KChange]())
+			defer queue.ShutDown()
+
+			if err := c.enqueue(queue, KChangeDelete, tt.obj, cache.DeletionHandlingMetaNamespaceKeyFunc); err == nil {
+				t.Fatal("enqueue() = nil, want an error")
+			}
+
+			if n := queue.Len(); n != 0 {
+				t.Fatalf("queue holds %d changes, want none", n)
+			}
+		})
+	}
+}
