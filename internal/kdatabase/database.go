@@ -369,12 +369,56 @@ type replacement struct {
 	rows []database.Entity
 }
 
+// lastRows returns rows with a single row per ID. A row keeps the position of
+// the first row with its ID, but is the last one, as if they were upserted
+// one by one.
+func lastRows(rows []database.Entity) []database.Entity {
+	at := make(map[string]int, len(rows))
+	kept := make([]database.Entity, 0, len(rows))
+	for _, row := range rows {
+		id := row.ID().String()
+		if i, dup := at[id]; dup {
+			kept[i] = row
+			continue
+		}
+
+		at[id] = len(kept)
+		kept = append(kept, row)
+	}
+
+	return kept
+}
+
+// batchReplacements splits replacements into batches of at most maxRows rows.
+// An entity is never split, so a larger one fills a batch on its own. Entities
+// without rows add nothing to a batch, so they always join the open one.
+func batchReplacements(replacements []replacement, maxRows int) [][]replacement {
+	var batches [][]replacement
+	var batch []replacement
+	rows := 0
+	for _, r := range replacements {
+		n := len(r.rows)
+		if rows > 0 && n > 0 && rows+n > maxRows {
+			batches = append(batches, batch)
+			batch, rows = nil, 0
+		}
+
+		batch = append(batch, r)
+		rows += n
+	}
+
+	if len(batch) > 0 {
+		batches = append(batches, batch)
+	}
+
+	return batches
+}
+
 // replaceRelationsStreamed replaces the rows of each relation in relations,
 // keyed by table, that reference one of entities with the related entities of
-// these. It replaces the rows of a bulk of entities in one transaction per
-// table, so readers never see them missing in between. It handles one bulk
-// after the other, so the rows of a later version of an entity are never
-// replaced by those of an earlier one. Like UpsertStreamed, it logs the rows
+// these. Each batch of entities is replaced in one transaction per table, so
+// readers never see an entity's rows missing. Batches run in order, so a later
+// version of an entity always wins. Like UpsertStreamed, it logs the rows
 // upserted into each table until the stream ends.
 func (db *DB) replaceRelationsStreamed(
 	ctx context.Context, relations map[string]Relation, entities <-chan database.Entity,
@@ -426,22 +470,32 @@ func (db *DB) replaceRelationsStreamed(
 				rs := replacements[database.TableName(r)]
 				rs[len(rs)-1].rows = append(rs[len(rs)-1].rows, r.Entities()...)
 			}
+
+			// One INSERT must not hold the same row twice, as PostgreSQL rejects
+			// that for ON CONFLICT DO UPDATE. MySQL lets the last one win.
+			for _, rs := range replacements {
+				rs[len(rs)-1].rows = lastRows(rs[len(rs)-1].rows)
+			}
 		}
 
 		for table, rel := range relations {
-			ids := make([]any, 0, len(replacements[table]))
-			var rows []database.Entity
-			for _, r := range replacements[table] {
-				ids = append(ids, r.id)
-				rows = append(rows, r.rows...)
-			}
-
 			u := upserts[table]
-			if err := db.ReplaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
-				return err
-			}
+			// A bulk holds at most MaxPlaceholdersPerStatement entities, which
+			// also limits the ids of a batch, so only the rows are limited here.
+			for _, batch := range batchReplacements(replacements[table], db.Options.MaxRowsPerTransaction) {
+				ids := make([]any, 0, len(batch))
+				var rows []database.Entity
+				for _, r := range batch {
+					ids = append(ids, r.id)
+					rows = append(rows, r.rows...)
+				}
 
-			u.rows.Add(uint64(len(rows)))
+				if err := db.ReplaceRows(ctx, rel, ids, rows, u.stmt, u.placeholders); err != nil {
+					return err
+				}
+
+				u.rows.Add(uint64(len(rows)))
+			}
 		}
 	}
 

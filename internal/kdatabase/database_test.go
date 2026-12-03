@@ -128,6 +128,140 @@ func TestUpsertStreamedCascadingReplacingRelations(t *testing.T) {
 	}
 }
 
+func TestUpsertStreamedCascadingReplacingInBatches(t *testing.T) {
+	t.Parallel()
+
+	db, mock := NewTestDB(t)
+	db.Options.MaxRowsPerTransaction = 2
+
+	p1, p2, p3 := uuid.New(), uuid.New(), uuid.New()
+	l1, l2, l3, l4, n1 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+
+	parents := []database.Entity{
+		&testReplacingParent{Uuid: p1, Labels: []testLabel{{Uuid: l1}}, Notes: []testNote{{Uuid: n1}}},
+		&testReplacingParent{Uuid: p2, Labels: []testLabel{{Uuid: l2}, {Uuid: l3}, {Uuid: l4}}},
+		&testReplacingParent{Uuid: p3},
+	}
+
+	mock.ExpectExec(upsert("test_replacing_parent", 3)).WithArgs(p1, p2, p3).WillReturnResult(sqlmock.NewResult(0, 3))
+	mock.ExpectExec(upsert("test_note", 1)).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
+	// p2 is over the limit alone, so it gets its own batch. p3 has no labels,
+	// so it joins that batch just for its delete.
+	mock.ExpectBegin()
+	mock.ExpectExec(`DELETE FROM "test_label" WHERE "parent_uuid" IN (?)`).WithArgs(p1).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(upsert("test_label", 1)).WithArgs(l1).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectBegin()
+	mock.ExpectExec(`DELETE FROM "test_label" WHERE "parent_uuid" IN (?, ?)`).WithArgs(p2, p3).WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec(upsert("test_label", 3)).WithArgs(l2, l3, l4).WillReturnResult(sqlmock.NewResult(0, 3))
+	mock.ExpectCommit()
+
+	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+	t.Cleanup(cancel)
+
+	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice(parents)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpsertStreamedCascadingReplacingDropsDuplicateRows(t *testing.T) {
+	t.Parallel()
+
+	db, mock := NewTestDB(t)
+
+	p1 := uuid.New()
+	l1, l2, n1 := uuid.New(), uuid.New(), uuid.New()
+
+	// The same label twice would make PostgreSQL fail the whole INSERT.
+	parents := []database.Entity{
+		&testReplacingParent{
+			Uuid:   p1,
+			Labels: []testLabel{{Uuid: l1}, {Uuid: l2}, {Uuid: l1}},
+			Notes:  []testNote{{Uuid: n1}},
+		},
+	}
+
+	mock.ExpectExec(upsert("test_replacing_parent", 1)).WithArgs(p1).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(upsert("test_note", 1)).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectBegin()
+	mock.ExpectExec(`DELETE FROM "test_label" WHERE "parent_uuid" IN (?)`).WithArgs(p1).WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec(upsert("test_label", 2)).WithArgs(l1, l2).WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectCommit()
+
+	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+	t.Cleanup(cancel)
+
+	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice(parents)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLastRows(t *testing.T) {
+	t.Parallel()
+
+	a, b := uuid.New(), uuid.New()
+	first, second, other, third := &testLabel{Uuid: a}, &testLabel{Uuid: a}, &testLabel{Uuid: b}, &testLabel{Uuid: a}
+
+	got := lastRows([]database.Entity{first, other, second, third})
+	want := []database.Entity{third, other}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	if got := lastRows(nil); len(got) != 0 {
+		t.Errorf("got %v for no rows, want none", got)
+	}
+}
+
+func TestBatchReplacements(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		rows    []int // rows of each entity
+		maxRows int
+		want    [][]int // indexes of the entities in each batch
+	}{
+		{"none", nil, 4, nil},
+		{"exactly at the limit", []int{2, 2}, 4, [][]int{{0, 1}}},
+		{"over the limit", []int{2, 3}, 4, [][]int{{0}, {1}}},
+		{"entity over the limit alone", []int{1, 5, 1}, 4, [][]int{{0}, {1}, {2}}},
+		{"entity without rows joins a full batch", []int{5, 0}, 4, [][]int{{0, 1}}},
+		{"entity without rows does not end up alone", []int{0, 5}, 4, [][]int{{0, 1}}},
+		{"entities without rows share a batch", []int{0, 0, 0}, 4, [][]int{{0, 1, 2}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var replacements []replacement
+			index := make(map[string]int)
+			for i, n := range tt.rows {
+				r := replacement{id: uuid.New()}
+				for range n {
+					r.rows = append(r.rows, &testLabel{testRow{Uuid: uuid.New()}})
+				}
+				replacements = append(replacements, r)
+				index[r.id.String()] = i
+			}
+
+			var got [][]int
+			for _, batch := range batchReplacements(replacements, tt.maxRows) {
+				var indexes []int
+				for _, r := range batch {
+					indexes = append(indexes, index[r.id.String()])
+				}
+				got = append(got, indexes)
+			}
+
+			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
+				t.Errorf("got batches %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestUpsertStreamedCascadingRejectsReplacing(t *testing.T) {
 	t.Parallel()
 
