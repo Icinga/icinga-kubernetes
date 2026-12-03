@@ -140,8 +140,8 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 			clientset: clientset,
 			log:       log,
 		}
-		if err := cls.syncContainerLogs(t.Context(), false); (err != nil) != (status[pod] != 0) {
-			t.Fatalf("syncContainerLogs(%s) = %v", pod, err)
+		if err := cls.followContainerLogs(t.Context()); (err != nil) != (status[pod] != 0) {
+			t.Fatalf("followContainerLogs(%s) = %v", pod, err)
 		}
 
 		if got := logs.FilterMessage("Cannot get container logs. Skipping until permitted").Len(); got != warned {
