@@ -262,3 +262,58 @@ func TestControllerEnqueueUnreadable(t *testing.T) {
 		})
 	}
 }
+
+// TestControllerDeleteReplaced checks that an explicit delete sends the queued
+// UID to deletes, although the store already holds a replacement with the
+// same name, and does not upsert the replacement.
+func TestControllerDeleteReplaced(t *testing.T) {
+	replacement := &kcorev1.Pod{
+		Namespace: "default",
+		Name:      "pod",
+		UID:       "9f1c6a4e-0e0a-4e2b-9a5f-000000000002",
+	}
+
+	informer := informers.NewSharedInformerFactory(fake.NewClientset(replacement), 0).Core().V1().Pods().Informer()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// Without a cluster, a wrong upsert would panic instead of failing below.
+	ctx = cluster.NewClusterUuidContext(ctx, types.UUID{})
+
+	go informer.Run(ctx.Done())
+
+	if !cache.WaitForCacheSync(ctx.Done(), informer.HasSynced) {
+		t.Fatal("timed out waiting for cache sync")
+	}
+
+	c := NewController(nil, Informers{informer}, logging.NewLogger(zap.NewNop().Sugar(), time.Second), func() schema.Resource {
+		return &keyEntity{}
+	})
+
+	queue := workqueue.NewTypedRateLimitingQueue[KChange](workqueue.DefaultTypedControllerRateLimiter[KChange]())
+	defer queue.ShutDown()
+
+	deleted := schema.EnsureUUID("9f1c6a4e-0e0a-4e2b-9a5f-000000000001")
+	queue.Add(NewKChange(KChangeDelete, deleted, "default/pod"))
+
+	errs := make(chan error, 1)
+	go func() { errs <- c.processNextChange(ctx, queue) }()
+
+	select {
+	case id := <-c.deletes:
+		if id.(types.UUID) != deleted {
+			t.Fatalf("deleted %v, want %v", id, deleted)
+		}
+	case e := <-c.upserts:
+		t.Fatalf("upserted %v, want %v deleted", e, deleted)
+	case err := <-errs:
+		t.Fatalf("processNextChange() returned early: %v", err)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the delete")
+	}
+
+	if err := <-errs; err != nil {
+		t.Fatal(err)
+	}
+}
