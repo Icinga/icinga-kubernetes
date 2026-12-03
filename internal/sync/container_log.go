@@ -13,8 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/icinga/icinga-go-library/backoff"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
+	"github.com/icinga/icinga-go-library/retry"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/cluster"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
@@ -41,6 +43,8 @@ const (
 
 	// Interval to write streamed logs and to retry failed log streams
 	logWriteInterval = 10 * time.Second
+	// Upper bound for the exponentially growing delay between failed retries
+	maxRetryInterval = 2 * time.Minute
 	// Maximum timespan a chunk can cover
 	maxChunkDuration = 1 * time.Minute
 	// Half of mediumblob, leaving room for COMPRESS() overhead
@@ -106,64 +110,115 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 		}
 	}
 
-	// wait logs err, if any, and waits for logWriteInterval. It reports false if
-	// the sync has been stopped in the meantime.
-	wait := func(err error) bool {
-		if err != nil && ctx.Err() == nil {
-			cls.log.Errorw("Cannot sync container logs", logging.Error(err))
+	for {
+		var final bool
+
+		// Consecutive errors double the delay up to maxRetryInterval, with jitter
+		// so that the syncs of all containers don't retry in lockstep after an
+		// outage of the API server or database. Each successful sync ends the
+		// call, which resets the backoff. Every error but a missing pod or
+		// container is retried until the sync is stopped.
+		err := retry.WithBackoff(
+			ctx,
+			func(ctx context.Context) error {
+				// The sync is resumed each time a stream is (re)opened, so that
+				// the chunks completed before it are sealed and the sync
+				// continues after the logs that are actually in the database.
+				if err := cls.resume(ctx); err != nil {
+					return err
+				}
+
+				// A sync that started after the container terminated has read
+				// all of its logs. The flag is read before the stream is opened,
+				// as it may be set while the stream is open: if the stream
+				// dropped before the container terminated, the logs in between
+				// have not been read yet.
+				final = cls.final.Load()
+
+				// The container may have restarted while no stream was open,
+				// e.g. while waiting for a retry, so the logs its previous
+				// instance wrote after the last read line are read first.
+				if err := cls.syncPreviousContainerLogs(ctx); err != nil {
+					return err
+				}
+
+				// The stream ends when the container terminates or the
+				// connection drops, and is then reopened after the last read
+				// log line.
+				return cls.followContainerLogs(ctx)
+			},
+			func(err error) bool {
+				// A missing pod or container never comes back, and its sync is
+				// stopped anyway.
+				return !kerrors.IsNotFound(err)
+			},
+			backoff.NewExponentialWithJitter(logWriteInterval, maxRetryInterval),
+			retry.Settings{
+				OnRetryableError: func(elapsed time.Duration, attempt uint64, err, _ error) {
+					cls.log.Errorw(
+						"Cannot sync container logs. Retrying",
+						zap.Duration("after", elapsed),
+						zap.Uint64("attempt", attempt),
+						logging.Error(err),
+					)
+				},
+			},
+		)
+		if err != nil {
+			if ctx.Err() == nil {
+				cls.log.Errorw("Cannot sync container logs. Stopped retrying", logging.Error(err))
+			}
+
+			return nil
+		}
+
+		if final {
+			completed = true
+
+			return nil
 		}
 
 		select {
 		case <-ctx.Done():
-			return false
+			return nil
 		case <-time.After(logWriteInterval):
-			return true
-		}
-	}
-
-	// The sync is resumed initially and after each error, so that the chunks
-	// completed before it are sealed and the sync continues after the logs that
-	// are actually in the database.
-	for {
-		if err := cls.resumeSync(ctx); err != nil {
-			if !wait(err) {
-				return nil
-			}
-
-			continue
-		}
-
-		// The stream ends when the container terminates or the connection
-		// drops, and is then reopened after the last read log line.
-		for {
-			// A sync that started after the container terminated has read all
-			// of its logs.
-			final := cls.final.Load()
-			err := cls.syncContainerLogs(ctx, false)
-			if err == nil && final {
-				completed = true
-
-				return nil
-			}
-
-			if !wait(err) {
-				return nil
-			}
-
-			if err != nil {
-				break
-			}
 		}
 	}
 }
 
-// syncContainerLogs streams the logs from the Kubernetes API for the given
-// container and syncs them to the database every logWriteInterval until the
-// stream ends. If previous is set, the logs of the last terminated instance of
-// the container are synced instead.
-func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous bool) error {
-	b := &logBuffer{cls: cls, before: *cls.chunk}
+// syncPreviousContainerLogs syncs the logs of the last terminated instance of the container.
+func (cls *containerLogSync) syncPreviousContainerLogs(ctx context.Context) error {
+	body, err := cls.streamContainerLogs(ctx, kcorev1.PodLogOptions{Previous: true})
+	if err != nil {
+		if kerrors.IsBadRequest(err) {
+			// The container has not restarted, or the logs of its terminated
+			// instance are no longer available.
+			return nil
+		}
 
+		return err
+	}
+
+	return cls.syncContainerLogs(ctx, body)
+}
+
+// followContainerLogs syncs the logs of the running instance of the container
+// until it terminates or the connection drops.
+func (cls *containerLogSync) followContainerLogs(ctx context.Context) error {
+	body, err := cls.streamContainerLogs(ctx, kcorev1.PodLogOptions{Follow: true})
+	if err != nil {
+		return err
+	}
+
+	return cls.syncContainerLogs(ctx, body)
+}
+
+// streamContainerLogs opens a stream of the container's logs from the
+// Kubernetes API with the given options, starting after the last synced log
+// line.
+func (cls *containerLogSync) streamContainerLogs(
+	ctx context.Context, opts kcorev1.PodLogOptions,
+) (io.ReadCloser, error) {
 	// Lines older than the retention would be deleted by the next cleanup right
 	// after they are written, so they are not requested at all. Without this, a
 	// container whose chunks the cleanup already deleted would get its whole
@@ -172,28 +227,24 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context, previous boo
 	if lastUpdate := time.Unix(0, cls.chunk.LastUpdate); lastUpdate.After(since) {
 		since = lastUpdate
 	}
-	logOptions := &kcorev1.PodLogOptions{
-		Container:  cls.chunk.ContainerName,
-		Follow:     !previous,
-		Timestamps: true,
-		Previous:   previous,
-		SinceTime:  new(kmetav1.NewTime(since)),
-	}
+	opts.Container = cls.chunk.ContainerName
+	opts.Timestamps = true
+	opts.SinceTime = new(kmetav1.NewTime(since))
 
+	return cls.clientset.CoreV1().Pods(cls.chunk.Namespace).GetLogs(cls.chunk.PodName, &opts).Stream(ctx)
+}
+
+// syncContainerLogs reads the logs from body and syncs them to the database
+// every logWriteInterval until the stream ends. It closes body.
+func (cls *containerLogSync) syncContainerLogs(ctx context.Context, body io.ReadCloser) error {
+	defer func() { _ = body.Close() }()
+
+	b := &logBuffer{cls: cls, before: *cls.chunk}
+
+	// Cancels readLines once the sync returns, so that it doesn't block on
+	// handing over a line that is no longer received.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
-	body, err := cls.clientset.CoreV1().Pods(cls.chunk.Namespace).GetLogs(cls.chunk.PodName, logOptions).Stream(ctx)
-	if err != nil {
-		if previous && kerrors.IsBadRequest(err) {
-			// The container has not restarted, or the logs of its terminated
-			// instance are no longer available.
-			return nil
-		}
-
-		return err
-	}
-	defer func() { _ = body.Close() }()
 
 	lines, readErr := readLines(ctx, body)
 
@@ -287,17 +338,6 @@ func (cls *containerLogSync) seal(ctx context.Context, chunks []types.UnixMilli)
 	}
 
 	return nil
-}
-
-// resumeSync continues after the logs that are already in the database,
-// starting with those the terminated instance of the container, if any, logged
-// after the last sync.
-func (cls *containerLogSync) resumeSync(ctx context.Context) error {
-	if err := cls.resume(ctx); err != nil {
-		return err
-	}
-
-	return cls.syncContainerLogs(ctx, true)
 }
 
 // appendLogsStmt inserts a log chunk or appends to it if it already exists.
