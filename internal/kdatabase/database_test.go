@@ -2,7 +2,7 @@ package kdatabase
 
 import (
 	"context"
-	"database/sql/driver"
+	sqldriver "database/sql/driver"
 	"fmt"
 	"slices"
 	"strings"
@@ -382,7 +382,7 @@ func upsert(db *DB, table string, rows int) string {
 // are bound in no particular order.
 type oneOf []uuid.UUID
 
-func (ids oneOf) Match(v driver.Value) bool {
+func (ids oneOf) Match(v sqldriver.Value) bool {
 	return slices.ContainsFunc(ids, func(id uuid.UUID) bool {
 		return v == id.String()
 	})

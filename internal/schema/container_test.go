@@ -84,7 +84,7 @@ func TestContainerLogAppendLogs(t *testing.T) {
 		{database.MySQL, "previous output\n" + output},
 	} {
 		t.Run(tt.driver, func(t *testing.T) {
-			cl := ContainerLog{ContainerLogMeta: ContainerLogMeta{Logs: "previous output\n"}}
+			cl := ContainerLog{Logs: "previous output\n"}
 			cl.appendLogs(tt.driver, []byte(output))
 			if cl.Logs != tt.want {
 				t.Errorf("appended logs = %q, want %q", cl.Logs, tt.want)

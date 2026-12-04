@@ -8,18 +8,15 @@ import (
 	"github.com/icinga/icinga-go-library/types"
 	kcorev1 "k8s.io/api/core/v1"
 	keventsv1 "k8s.io/api/events/v1"
-	kmetav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestObtainEventDisplayText(t *testing.T) {
 	const note = "Error reading volume\x00: accès refusé"
 	object := &keventsv1.Event{
-		ObjectMeta: kmetav1.ObjectMeta{
-			UID:       "551ea7c4-8782-4c0f-a0af-4445d2ec24e2",
-			Name:      "worker.mount-failure",
-			Namespace: "default",
-		},
-		Note: note,
+		UID:       "551ea7c4-8782-4c0f-a0af-4445d2ec24e2",
+		Name:      "worker.mount-failure",
+		Namespace: "default",
+		Note:      note,
 		Regarding: kcorev1.ObjectReference{
 			Kind: "Pod",
 			Name: "worker\x00",
@@ -49,12 +46,10 @@ func TestObtainPodForPostgres(t *testing.T) {
 	const message = "Mount failed\x00: volume unavailable"
 	const want = "Mount failed\uFFFD: volume unavailable"
 	object := &kcorev1.Pod{
-		ObjectMeta: kmetav1.ObjectMeta{
-			UID:         "97ec2851-78c0-4777-a094-bee957763007",
-			Name:        "worker",
-			Namespace:   "default",
-			Annotations: map[string]string{"example.com/comment": message},
-		},
+		UID:         "97ec2851-78c0-4777-a094-bee957763007",
+		Name:        "worker",
+		Namespace:   "default",
+		Annotations: map[string]string{"example.com/comment": message},
 		Spec: kcorev1.PodSpec{
 			RestartPolicy: kcorev1.RestartPolicyAlways,
 			Containers: []kcorev1.Container{{

@@ -50,7 +50,7 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), testTimeout)
 			defer cancel()
 			if _, err := db.ExecContext(ctx, `DROP DOMAIN cleanup_uuid`); err != nil {
 				t.Error(err)
@@ -72,7 +72,7 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), testTimeout)
 			defer cancel()
 			if _, err := db.ExecContext(ctx, "DROP TABLE "+table.name); err != nil {
 				t.Error(err)
@@ -90,17 +90,17 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deleted := []any{stale.Uuid, recent.Uuid, other.Uuid}
+	deleted := []any{stale.UUID, recent.UUID, other.UUID}
 	if err := db.SoftDeleteStreamed(ctx, stale, utils.ChanFromSlice(deleted)); err != nil {
 		t.Fatal(err)
 	}
 	deletedQuery := db.Rebind(`SELECT "deleted" FROM "cleanup_resource" WHERE "uuid" = ?`)
 	var recentDeleted int64
-	if err := db.GetContext(ctx, &recentDeleted, deletedQuery, recent.Uuid); err != nil {
+	if err := db.GetContext(ctx, &recentDeleted, deletedQuery, recent.UUID); err != nil {
 		t.Fatalf("read recent resource's deletion timestamp: %v", err)
 	}
 	var activeDeleted sql.NullInt64
-	if err := db.GetContext(ctx, &activeDeleted, deletedQuery, active.Uuid); err != nil {
+	if err := db.GetContext(ctx, &activeDeleted, deletedQuery, active.UUID); err != nil {
 		t.Fatalf("read active resource's deletion timestamp: %v", err)
 	}
 	if activeDeleted.Valid {
@@ -110,7 +110,7 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 	const retention = time.Hour
 	oldTimestamp := recentDeleted - 2*retention.Milliseconds()
 	if _, err := db.ExecContext(ctx, db.Rebind(`UPDATE "cleanup_resource" SET "deleted" = ? WHERE "uuid" IN (?, ?)`),
-		oldTimestamp, stale.Uuid, other.Uuid); err != nil {
+		oldTimestamp, stale.UUID, other.UUID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -118,7 +118,7 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{stale})); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SoftDeleteStreamed(ctx, stale, utils.ChanFromSlice([]any{stale.Uuid})); err != nil {
+	if err := db.SoftDeleteStreamed(ctx, stale, utils.ChanFromSlice([]any{stale.UUID})); err != nil {
 		t.Fatal(err)
 	}
 	var stored struct {
@@ -126,7 +126,7 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 		Deleted sql.NullInt64
 	}
 	if err := db.GetContext(ctx, &stored, db.Rebind(`SELECT "name", "deleted" FROM "cleanup_resource" WHERE "uuid" = ?`),
-		stale.Uuid); err != nil {
+		stale.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if stored.Name != "updated" || !stored.Deleted.Valid || stored.Deleted.Int64 != oldTimestamp {
@@ -140,9 +140,9 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 	}
 
 	want := [][]types.UUID{
-		{recent.Uuid, active.Uuid, other.Uuid},
-		{recent.Child.Uuid, active.Child.Uuid, other.Child.Uuid},
-		{recent.Child.Grandchild.Uuid, active.Child.Grandchild.Uuid, other.Child.Grandchild.Uuid},
+		{recent.UUID, active.UUID, other.UUID},
+		{recent.Child.UUID, active.Child.UUID, other.Child.UUID},
+		{recent.Child.Grandchild.UUID, active.Child.Grandchild.UUID, other.Child.Grandchild.UUID},
 	}
 	for i, table := range tables {
 		var ids []types.UUID
@@ -163,14 +163,16 @@ func TestCascadeCleanupIntegration(t *testing.T) {
 
 type cleanupRow struct {
 	EntityStub
-	Uuid types.UUID
+
+	UUID types.UUID `db:"uuid"`
 }
 
-func (r cleanupRow) ID() database.ID { return r.Uuid }
+func (r cleanupRow) ID() database.ID { return r.UUID }
 
 type cleanupResource struct {
 	cleanupRow
-	ClusterUuid types.UUID
+
+	ClusterUUID types.UUID `db:"cluster_uuid"`
 	Name        string
 	Child       *cleanupChild `db:"-"`
 }
@@ -181,7 +183,8 @@ func (r *cleanupResource) Relations() []Relation {
 
 type cleanupChild struct {
 	cleanupRow
-	ResourceUuid types.UUID
+
+	ResourceUUID types.UUID         `db:"resource_uuid"`
 	Grandchild   *cleanupGrandchild `db:"-"`
 }
 
@@ -191,7 +194,8 @@ func (r *cleanupChild) Relations() []Relation {
 
 type cleanupGrandchild struct {
 	cleanupRow
-	ChildUuid types.UUID
+
+	ChildUUID types.UUID `db:"child_uuid"`
 }
 
 func newCleanupResource(cluster types.UUID, name string) *cleanupResource {
@@ -199,15 +203,15 @@ func newCleanupResource(cluster types.UUID, name string) *cleanupResource {
 	child := types.MakeUUID(uuid.New())
 
 	return &cleanupResource{
-		cleanupRow:  cleanupRow{Uuid: resource},
-		ClusterUuid: cluster,
+		UUID:        resource,
+		ClusterUUID: cluster,
 		Name:        name,
 		Child: &cleanupChild{
-			cleanupRow:   cleanupRow{Uuid: child},
-			ResourceUuid: resource,
+			UUID:         child,
+			ResourceUUID: resource,
 			Grandchild: &cleanupGrandchild{
-				cleanupRow: cleanupRow{Uuid: types.MakeUUID(uuid.New())},
-				ChildUuid:  child,
+				UUID:      types.MakeUUID(uuid.New()),
+				ChildUUID: child,
 			},
 		},
 	}
