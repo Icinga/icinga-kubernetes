@@ -53,8 +53,9 @@ func (c *Controller) Stream(ctx context.Context, sink *Sink) error {
 
 	go c.informers.Run(ctx.Done())
 
+	// WaitForCacheSync() only gives up once ctx is done.
 	if !cache.WaitForCacheSync(ctx.Done(), c.informers.HasSynced) {
-		return errors.New("timed out waiting for caches to sync")
+		return ctx.Err()
 	}
 
 	return c.runWorker(ctx, sink)
