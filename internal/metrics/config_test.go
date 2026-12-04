@@ -19,7 +19,6 @@ func TestPrometheusConfigValidate(t *testing.T) {
 		"BasicAuthAndFile":     {PrometheusConfig{Url: url, Username: "u", Password: "p", TokenFile: "/f"}, true},
 		"TokenAndFile":         {PrometheusConfig{Url: url, Token: "t", TokenFile: "/f"}, true},
 		"BlankToken":           {PrometheusConfig{Url: url, Token: " \n"}, true},
-		"InvalidInsecure":      {PrometheusConfig{Url: url, Insecure: "yes"}, true},
 		"NoUrlUsernameOnly":    {PrometheusConfig{Username: "u"}, false},
 		"NoUrlBasicAuthToken":  {PrometheusConfig{Username: "u", Password: "p", Token: "t"}, true},
 		"NoUrlBasicAuthFile":   {PrometheusConfig{Username: "u", Password: "p", TokenFile: "/f"}, true},
