@@ -123,7 +123,7 @@ func (f *PodFactory) New() Resource {
 	return &Pod{factory: f}
 }
 
-func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	p.ObtainMeta(k8s, clusterUuid)
 
 	pod := k8s.(*kcorev1.Pod)
@@ -132,8 +132,8 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	p.NominatedNodeName = types.MakeString(pod.Status.NominatedNodeName, types.TransformEmptyStringToNull)
 	p.Ip = types.MakeString(pod.Status.PodIP, types.TransformEmptyStringToNull)
 	p.Phase = string(pod.Status.Phase)
-	p.Reason = types.MakeString(pod.Status.Reason, types.TransformEmptyStringToNull)
-	p.Message = types.MakeString(pod.Status.Message, types.TransformEmptyStringToNull)
+	p.Reason = types.MakeString(formatText(pod.Status.Reason), types.TransformEmptyStringToNull)
+	p.Message = types.MakeString(formatText(pod.Status.Message), types.TransformEmptyStringToNull)
 	p.RestartPolicy = string(pod.Spec.RestartPolicy)
 	p.Qos = types.MakeString(string(pod.Status.QOSClass), types.TransformEmptyStringToNull)
 
@@ -144,16 +144,17 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:         strings.ToLower(string(condition.Status)),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
-	p.Containers = NewContainers[Container](p, pod.Spec.Containers, pod.Status.ContainerStatuses, NewContainer)
-	p.InitContainers = NewContainers[InitContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, NewInitContainer)
-	p.SidecarContainers = NewContainers[SidecarContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, NewSidecarContainer)
+	p.Containers = NewContainers[Container](p, pod.Spec.Containers, pod.Status.ContainerStatuses, formatText, NewContainer)
+	p.InitContainers = NewContainers[InitContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, formatText, NewInitContainer)
+	p.SidecarContainers = NewContainers[SidecarContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, formatText, NewSidecarContainer)
 
 	p.IcingaState, p.IcingaStateReason = p.getIcingaState(pod)
+	p.IcingaStateReason = formatText(p.IcingaStateReason)
 
 	for _, container := range pod.Spec.Containers {
 		if !container.Resources.Limits.Cpu().IsZero() {
@@ -225,8 +226,8 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Owners = append(p.Owners, PodOwner{
 			PodUuid:            p.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               formatText(strcase.Snake(ownerReference.Kind)),
+			Name:               formatText(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -376,7 +377,8 @@ func NewContainers[T any](
 	p *Pod,
 	containers []kcorev1.Container,
 	statuses []kcorev1.ContainerStatus,
-	factory func(types.UUID, kcorev1.Container, kcorev1.ContainerStatus) *T,
+	formatText func(string) string,
+	factory func(types.UUID, kcorev1.Container, kcorev1.ContainerStatus, func(string) string) *T,
 ) []*T {
 	obtained := make([]*T, 0, len(containers))
 
@@ -386,7 +388,7 @@ func NewContainers[T any](
 	}
 
 	for _, container := range containers {
-		if c := factory(p.Uuid, container, statusesIdx[container.Name]); c != nil {
+		if c := factory(p.Uuid, container, statusesIdx[container.Name], formatText); c != nil {
 			obtained = append(obtained, c)
 		}
 	}

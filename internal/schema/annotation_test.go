@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"testing"
 
+	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/types"
 	kcorev1 "k8s.io/api/core/v1"
 	kmetav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,7 +19,7 @@ func TestEmptyAnnotationBindsAsEmptyBytes(t *testing.T) {
 			Namespace:   "default",
 			Annotations: map[string]string{"example.com/comment": ""},
 		},
-	}, types.UUID{})
+	}, types.UUID{}, DisplayTextFormatter(database.PostgreSQL))
 
 	if len(configMap.Annotations) != 1 {
 		t.Fatalf("got %d annotations, want 1", len(configMap.Annotations))

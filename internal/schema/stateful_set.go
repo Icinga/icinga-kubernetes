@@ -74,7 +74,7 @@ func NewStatefulSet() Resource {
 	return &StatefulSet{}
 }
 
-func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	s.ObtainMeta(k8s, clusterUuid)
 
 	statefulSet := k8s.(*kappsv1.StatefulSet)
@@ -109,6 +109,7 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	s.UpdatedReplicas = statefulSet.Status.UpdatedReplicas
 	s.AvailableReplicas = statefulSet.Status.AvailableReplicas
 	s.IcingaState, s.IcingaStateReason = s.getIcingaState()
+	s.IcingaStateReason = formatText(s.IcingaStateReason)
 
 	for _, condition := range statefulSet.Status.Conditions {
 		s.Conditions = append(s.Conditions, StatefulSetCondition{
@@ -116,8 +117,8 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Type:            string(condition.Type),
 			Status:          strings.ToLower(string(condition.Status)),
 			LastTransition:  types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:          condition.Reason,
-			Message:         condition.Message,
+			Reason:          formatText(condition.Reason),
+			Message:         formatText(condition.Message),
 		})
 	}
 
@@ -132,8 +133,8 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		s.Owners = append(s.Owners, StatefulSetOwner{
 			StatefulSetUuid:    s.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               formatText(strcase.Snake(ownerReference.Kind)),
+			Name:               formatText(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),

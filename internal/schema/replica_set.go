@@ -68,7 +68,7 @@ func NewReplicaSet() Resource {
 	return &ReplicaSet{}
 }
 
-func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	r.ObtainMeta(k8s, clusterUuid)
 
 	replicaSet := k8s.(*kappsv1.ReplicaSet)
@@ -84,6 +84,7 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	r.ReadyReplicas = replicaSet.Status.ReadyReplicas
 	r.AvailableReplicas = replicaSet.Status.AvailableReplicas
 	r.IcingaState, r.IcingaStateReason = r.getIcingaState()
+	r.IcingaStateReason = formatText(r.IcingaStateReason)
 
 	for _, condition := range replicaSet.Status.Conditions {
 		r.Conditions = append(r.Conditions, ReplicaSetCondition{
@@ -91,8 +92,8 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Type:           string(condition.Type),
 			Status:         strings.ToLower(string(condition.Status)),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -107,8 +108,8 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		r.Owners = append(r.Owners, ReplicaSetOwner{
 			ReplicaSetUuid:     r.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               formatText(strcase.Snake(ownerReference.Kind)),
+			Name:               formatText(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),

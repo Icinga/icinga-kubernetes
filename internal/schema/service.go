@@ -90,7 +90,7 @@ func NewService() Resource {
 	return &Service{}
 }
 
-func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	s.ObtainMeta(k8s, clusterUuid)
 
 	service := k8s.(*kcorev1.Service)
@@ -102,8 +102,8 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:             strings.ToLower(string(condition.Status)),
 			ObservedGeneration: condition.ObservedGeneration,
 			LastTransition:     types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:             condition.Reason,
-			Message:            condition.Message,
+			Reason:             formatText(condition.Reason),
+			Message:            formatText(condition.Message),
 		})
 	}
 

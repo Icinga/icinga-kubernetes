@@ -28,6 +28,10 @@ For a Unix socket connection, set `host` to the absolute path to the socket
 file for MySQL or MariaDB, or the absolute path to the socket directory for
 PostgreSQL.
 
+When storing display text such as event notes, status messages, and container logs in
+PostgreSQL, the daemon replaces NUL bytes and invalid UTF-8 with the Unicode
+replacement character (`U+FFFD`).
+
 ## Logging Configuration
 
 | Option     | Description                                                                                                                                                              |
@@ -37,9 +41,6 @@ PostgreSQL.
 | interval   | **Optional.** Interval for periodic logging defined as duration string. Valid units are `ms`, `s`, `m`, `h`. Defaults to `20s`.                                          |
 | options    | **Optional.** Map of component names to log levels, overriding `level` for those components. See [Logging Components](#logging-components).                              |
 | kubernetes | **Optional.** Verbosity of the Kubernetes client libraries, from `0` to `9`. If not set, defaults to `0`. See [Kubernetes Client Logging](#kubernetes-client-logging).   |
-
-When storing synchronized container logs in PostgreSQL, the daemon replaces NUL bytes
-and invalid UTF-8 with the Unicode replacement character (`U+FFFD`).
 
 ## Namespaces Configuration
 

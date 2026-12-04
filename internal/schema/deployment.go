@@ -73,7 +73,7 @@ func NewDeployment() Resource {
 	return &Deployment{}
 }
 
-func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	d.ObtainMeta(k8s, clusterUuid)
 
 	deployment := k8s.(*kappsv1.Deployment)
@@ -93,6 +93,7 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	d.ReadyReplicas = deployment.Status.ReadyReplicas
 	d.UnavailableReplicas = deployment.Status.UnavailableReplicas
 	d.IcingaState, d.IcingaStateReason = d.getIcingaState()
+	d.IcingaStateReason = formatText(d.IcingaStateReason)
 
 	for _, condition := range deployment.Status.Conditions {
 		d.Conditions = append(d.Conditions, DeploymentCondition{
@@ -101,8 +102,8 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:         strings.ToLower(string(condition.Status)),
 			LastUpdate:     types.UnixMilli(condition.LastUpdateTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -117,8 +118,8 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Owners = append(d.Owners, DeploymentOwner{
 			DeploymentUuid:     d.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               formatText(strcase.Snake(ownerReference.Kind)),
+			Name:               formatText(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),

@@ -34,7 +34,7 @@ func NewCronJob() Resource {
 	return &CronJob{}
 }
 
-func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	c.ObtainMeta(k8s, clusterUuid)
 
 	cronJob := k8s.(*kbatchv1.CronJob)
@@ -66,6 +66,7 @@ func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	}
 
 	c.IcingaState, c.IcingaStateReason = c.getIcingaState()
+	c.IcingaStateReason = formatText(c.IcingaStateReason)
 
 	for labelName, labelValue := range cronJob.Labels {
 		labelUuid := NewUUID(c.Uuid, strings.ToLower(labelName+":"+labelValue))

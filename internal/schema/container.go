@@ -78,11 +78,13 @@ func (c ContainerCommon) ID() database.ID {
 	return c.Uuid
 }
 
-func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus) {
+func (c *ContainerCommon) Obtain(
+	podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus, formatText func(string) string,
+) {
 	c.Uuid = NewUUID(podUuid, container.Name)
 	c.PodUuid = podUuid
 	c.Name = container.Name
-	c.Image = container.Image
+	c.Image = formatText(container.Image)
 	c.ImagePullPolicy = string(container.ImagePullPolicy)
 
 	state, stateDetails, err := MarshalFirstNonNilStructFieldToJSON(status.State)
@@ -93,13 +95,14 @@ func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container
 	c.State = types.MakeString(state, types.TransformEmptyStringToNull)
 	c.StateDetails = types.MakeString(stateDetails, types.TransformEmptyStringToNull)
 	c.IcingaState, c.IcingaStateReason = GetContainerState(container, status)
+	c.IcingaStateReason = formatText(c.IcingaStateReason)
 
 	for _, device := range container.VolumeDevices {
 		c.Devices = append(c.Devices, ContainerDevice{
 			ContainerUuid: c.Uuid,
 			PodUuid:       c.PodUuid,
 			Name:          device.Name,
-			Path:          device.DevicePath,
+			Path:          formatText(device.DevicePath),
 		})
 	}
 
@@ -108,8 +111,8 @@ func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container
 			ContainerUuid: c.Uuid,
 			PodUuid:       c.PodUuid,
 			VolumeName:    mount.Name,
-			Path:          mount.MountPath,
-			SubPath:       types.MakeString(mount.SubPath, types.TransformEmptyStringToNull),
+			Path:          formatText(mount.MountPath),
+			SubPath:       types.MakeString(formatText(mount.SubPath), types.TransformEmptyStringToNull),
 			ReadOnly:      types.MakeBool(mount.ReadOnly),
 		})
 	}
@@ -179,14 +182,16 @@ type InitContainer struct {
 	ContainerResources
 }
 
-func NewInitContainer(podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus) *InitContainer {
+func NewInitContainer(
+	podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus, formatText func(string) string,
+) *InitContainer {
 	if container.RestartPolicy != nil && *container.RestartPolicy == kcorev1.ContainerRestartPolicyAlways {
 		// Sidecar container.
 		return nil
 	}
 
 	c := &InitContainer{}
-	c.ContainerCommon.Obtain(podUuid, container, status)
+	c.ContainerCommon.Obtain(podUuid, container, status, formatText)
 	c.ContainerResources.Obtain(container)
 
 	return c
@@ -198,14 +203,16 @@ type SidecarContainer struct {
 	ContainerRestartable
 }
 
-func NewSidecarContainer(podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus) *SidecarContainer {
+func NewSidecarContainer(
+	podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus, formatText func(string) string,
+) *SidecarContainer {
 	if container.RestartPolicy == nil || *container.RestartPolicy != kcorev1.ContainerRestartPolicyAlways {
 		// Init container.
 		return nil
 	}
 
 	c := &SidecarContainer{}
-	c.ContainerCommon.Obtain(podUuid, container, status)
+	c.ContainerCommon.Obtain(podUuid, container, status, formatText)
 	c.ContainerResources.Obtain(container)
 	c.ContainerRestartable.Obtain(status)
 
@@ -218,9 +225,11 @@ type Container struct {
 	ContainerRestartable
 }
 
-func NewContainer(podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus) *Container {
+func NewContainer(
+	podUuid types.UUID, container kcorev1.Container, status kcorev1.ContainerStatus, formatText func(string) string,
+) *Container {
 	c := &Container{}
-	c.ContainerCommon.Obtain(podUuid, container, status)
+	c.ContainerCommon.Obtain(podUuid, container, status, formatText)
 	c.ContainerResources.Obtain(container)
 	c.ContainerRestartable.Obtain(status)
 
@@ -345,11 +354,7 @@ func (cl *ContainerLog) syncContainerLogs(
 func (cl *ContainerLog) appendLogs(driverName string, logs []byte) {
 	cl.Logs = truncate(cl.Logs+string(logs), MaxLogLength)
 	if driverName == database.PostgreSQL {
-		// PostgreSQL text requires valid UTF-8 and rejects NUL bytes.
-		const replacement = "\uFFFD"
-		cl.Logs = strings.ReplaceAll(cl.Logs, "\x00", replacement)
-		cl.Logs = strings.ToValidUTF8(cl.Logs, replacement)
-		cl.Logs = truncate(cl.Logs, MaxLogLength)
+		cl.Logs = truncate(normalizePostgresText(cl.Logs), MaxLogLength)
 	}
 }
 

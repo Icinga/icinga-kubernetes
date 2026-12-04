@@ -14,7 +14,8 @@ var NameSpaceKubernetes = uuid.MustParse("3f249403-2bb0-428f-8e91-504d1fd7ddb6")
 type Resource interface {
 	kmetav1.Object
 	database.Entity
-	Obtain(k8s kmetav1.Object, clusterUuid types.UUID)
+	// Obtain projects the Kubernetes object and uses formatText for database display fields.
+	Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string)
 }
 
 type compoundId struct {
