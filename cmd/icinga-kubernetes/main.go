@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
 	stdsync "sync"
+	"syscall"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -177,7 +179,16 @@ func main() {
 		Name: types.MakeString(clusterName, types.TransformEmptyStringToNull),
 	}
 
-	g, ctx := errgroup.WithContext(cluster.NewClusterUuidContext(context.Background(), clusterInstance.Uuid))
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer stop()
+	// Stop catching the signals once the first one arrives, so that a second
+	// one ends the process right away if the shutdown hangs.
+	context.AfterFunc(sigCtx, func() {
+		logger.Info("Shutting down")
+		stop()
+	})
+
+	g, ctx := errgroup.WithContext(cluster.NewClusterUuidContext(sigCtx, clusterInstance.Uuid))
 
 	stmt, _ := db.BuildUpsertStmt(clusterInstance)
 	if _, err := db.NamedExecContext(ctx, stmt, clusterInstance); err != nil {
@@ -582,7 +593,7 @@ func main() {
 	// systemd that Icinga for Kubernetes finished starting up.
 	_ = sdnotify.Ready()
 
-	if err := g.Wait(); err != nil {
+	if err := g.Wait(); err != nil && sigCtx.Err() == nil {
 		logger.Fatalw("Cannot run Icinga for Kubernetes", logging.Error(err))
 	}
 }
