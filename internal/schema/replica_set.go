@@ -23,7 +23,7 @@ type ReplicaSet struct {
 	FullyLabeledReplicas int32
 	ReadyReplicas        int32
 	AvailableReplicas    int32
-	Yaml                 types.Binary
+	Yaml                 string
 	IcingaState          IcingaState
 	IcingaStateReason    string
 	Conditions           []ReplicaSetCondition `db:"-"`
@@ -131,7 +131,7 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: r.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

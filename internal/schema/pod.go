@@ -36,7 +36,7 @@ type Pod struct {
 	Message           types.String
 	Qos               types.String
 	RestartPolicy     string
-	Yaml              types.Binary
+	Yaml              string
 	Conditions        []PodCondition      `db:"-"`
 	Containers        []*Container        `db:"-"`
 	InitContainers    []*InitContainer    `db:"-"`
@@ -210,7 +210,7 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

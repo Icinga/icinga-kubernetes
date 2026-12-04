@@ -12,7 +12,7 @@ import (
 
 type Ingress struct {
 	Meta
-	Yaml                   types.Binary
+	Yaml                   string
 	IngressTls             []IngressTls             `db:"-"`
 	IngressBackendService  []IngressBackendService  `db:"-"`
 	IngressBackendResource []IngressBackendResource `db:"-"`
@@ -189,7 +189,7 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: i.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

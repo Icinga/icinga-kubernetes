@@ -23,7 +23,7 @@ type PersistentVolume struct {
 	Phase            string
 	Reason           types.String
 	Message          types.String
-	Yaml             types.Binary
+	Yaml             string
 	Claim            *PersistentVolumeClaimRef `db:"-"`
 	Labels           []Label                   `db:"-"`
 	Annotations      []Annotation              `db:"-"`
@@ -96,7 +96,7 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

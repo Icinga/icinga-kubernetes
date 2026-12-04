@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -70,4 +72,32 @@ func TestSyncContainerLogsForbidden(t *testing.T) {
 
 	// Other errors are not about permissions.
 	syncLogs("failed", 1, 3)
+}
+
+func TestContainerLogAppendLogs(t *testing.T) {
+	const output = "startup\x00complete\xff\xfe\nstatus: \u2713\n"
+	for _, tt := range []struct {
+		driver string
+		want   string
+	}{
+		{database.PostgreSQL, "previous output\nstartup\uFFFDcomplete\uFFFD\nstatus: \u2713\n"},
+		{database.MySQL, "previous output\n" + output},
+	} {
+		t.Run(tt.driver, func(t *testing.T) {
+			cl := ContainerLog{ContainerLogMeta: ContainerLogMeta{Logs: "previous output\n"}}
+			cl.appendLogs(tt.driver, []byte(output))
+			if cl.Logs != tt.want {
+				t.Errorf("appended logs = %q, want %q", cl.Logs, tt.want)
+			}
+		})
+	}
+
+	t.Run("replacement fits retention limit", func(t *testing.T) {
+		var cl ContainerLog
+		cl.appendLogs(database.PostgreSQL, []byte(strings.Repeat("\x00", MaxLogLength)))
+		want := strings.Repeat("\uFFFD", MaxLogLength/len("\uFFFD"))
+		if cl.Logs != want {
+			t.Errorf("want %d complete replacement characters, got %d bytes", MaxLogLength/len("\uFFFD"), len(cl.Logs))
+		}
+	})
 }

@@ -60,7 +60,7 @@ var yamlEncoder = func() kruntime.Encoder {
 
 // MarshalYaml encodes obj as YAML, including its apiVersion and kind.
 // It panics if yamlEncoder doesn't register the API group of obj.
-func MarshalYaml(obj kruntime.Object) types.Binary {
+func MarshalYaml(obj kruntime.Object) string {
 	output, err := kruntime.Encode(yamlEncoder, obj)
 	if err != nil {
 		// Encoding fails for types whose API group yamlEncoder doesn't
@@ -68,7 +68,7 @@ func MarshalYaml(obj kruntime.Object) types.Binary {
 		panic(errors.Wrapf(err, "cannot encode %T as YAML", obj))
 	}
 
-	return output
+	return string(output)
 }
 
 func MaxInt[T constraints.Integer](x, y T) T {

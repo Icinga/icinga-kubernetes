@@ -26,7 +26,7 @@ type Node struct {
 	MemoryCapacity          int64
 	MemoryAllocatable       int64
 	PodCapacity             int64
-	Yaml                    types.Binary
+	Yaml                    string
 	Roles                   string
 	MachineId               string
 	SystemUUID              string
@@ -167,7 +167,7 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: n.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 }

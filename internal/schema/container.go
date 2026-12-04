@@ -333,12 +333,24 @@ func (cl *ContainerLog) syncContainerLogs(
 	}
 
 	cl.LastUpdate = types.UnixMilli(time.Now())
-	cl.Logs = truncate(cl.Logs+string(logs), MaxLogLength)
+	cl.appendLogs(db.DriverName(), logs)
 	entities := make(chan database.Entity, 1)
 	entities <- cl
 	close(entities)
 
 	return db.UpsertStreamed(ctx, entities)
+}
+
+// appendLogs keeps the recent log output within MaxLogLength bytes.
+func (cl *ContainerLog) appendLogs(driverName string, logs []byte) {
+	cl.Logs = truncate(cl.Logs+string(logs), MaxLogLength)
+	if driverName == database.PostgreSQL {
+		// PostgreSQL text requires valid UTF-8 and rejects NUL bytes.
+		const replacement = "\uFFFD"
+		cl.Logs = strings.ReplaceAll(cl.Logs, "\x00", replacement)
+		cl.Logs = strings.ToValidUTF8(cl.Logs, replacement)
+		cl.Logs = truncate(cl.Logs, MaxLogLength)
+	}
 }
 
 func GetContainerState(container kcorev1.Container, status kcorev1.ContainerStatus) (IcingaState, string) {

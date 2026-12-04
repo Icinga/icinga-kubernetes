@@ -29,7 +29,7 @@ type StatefulSet struct {
 	CurrentReplicas                                 int32
 	UpdatedReplicas                                 int32
 	AvailableReplicas                               int32
-	Yaml                                            types.Binary
+	Yaml                                            string
 	IcingaState                                     IcingaState
 	IcingaStateReason                               string
 	Conditions                                      []StatefulSetCondition `db:"-"`
@@ -156,7 +156,7 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: s.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

@@ -26,7 +26,7 @@ type Service struct {
 	AllocateLoadBalancerNodePorts types.Bool
 	LoadBalancerClass             types.String
 	InternalTrafficPolicy         string
-	Yaml                          types.Binary
+	Yaml                          string
 	Selectors                     []ServiceSelector  `db:"-"`
 	Ports                         []ServicePort      `db:"-"`
 	Conditions                    []ServiceCondition `db:"-"`
@@ -123,7 +123,7 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: s.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

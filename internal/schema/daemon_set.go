@@ -25,7 +25,7 @@ type DaemonSet struct {
 	UpdateNumberScheduled  int32
 	NumberAvailable        int32
 	NumberUnavailable      int32
-	Yaml                   types.Binary
+	Yaml                   string
 	IcingaState            IcingaState
 	IcingaStateReason      string
 	Conditions             []DaemonSetCondition `db:"-"`
@@ -132,7 +132,7 @@ func (d *DaemonSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: d.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 

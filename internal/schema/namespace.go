@@ -13,7 +13,7 @@ import (
 type Namespace struct {
 	Meta
 	Phase       string
-	Yaml        types.Binary
+	Yaml        string
 	Conditions  []NamespaceCondition `db:"-"`
 	Labels      []Label              `db:"-"`
 	Annotations []Annotation         `db:"-"`
@@ -71,7 +71,7 @@ func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: n.Uuid,
 			Name:         annotationName,
-			Value:        types.Binary(annotationValue),
+			Value:        []byte(annotationValue),
 		})
 	}
 
