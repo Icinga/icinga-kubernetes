@@ -61,11 +61,19 @@ extension creation, have a database administrator run
 `CREATE EXTENSION IF NOT EXISTS citext;` in the `kubernetes` database before
 starting the daemon.
 
+If `citext` is installed in a separate schema, put the application schema first in
+`search_path` and include the trusted schema that contains `citext`. Set this search
+path for both the daemon and Icinga for Kubernetes Web database connections. Grant both
+connection roles `USAGE` on the extension schema.
+
 Set `database.type` to `pgsql` and use the PostgreSQL connection settings in the
 [daemon configuration](03-Configuration.md#database-configuration).
 Configure the Icinga for Kubernetes Web resource to use the same database and schema.
-Rendering annotations with PostgreSQL requires a Web module version that converts
-`bytea` streams returned by PDO to strings.
+
+Use a Web module version that converts PostgreSQL `bytea` annotation streams to
+strings and supports PostgreSQL binary UUID filters in metric queries. Without stream
+conversion, annotations fail to render. Without UUID filter support, node, pod, and
+workload metric charts show no data.
 
 ### Running Within Kubernetes
 
