@@ -25,10 +25,10 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 			{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusUrl, Value: config.Url, Locked: types.MakeBool(true)},
 		}
 
-		if config.Insecure != "" {
+		if config.TlsOptions.Insecure != nil {
 			toDb = append(
 				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusInsecure, Value: config.Insecure, Locked: types.MakeBool(true)},
+				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusInsecure, Value: strconv.FormatBool(*config.TlsOptions.Insecure), Locked: types.MakeBool(true)},
 			)
 		}
 
@@ -110,7 +110,11 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 				case schema.ConfigKeyPrometheusUrl:
 					config.Url = r.Value
 				case schema.ConfigKeyPrometheusInsecure:
-					config.Insecure = r.Value
+					b, err := strconv.ParseBool(r.Value)
+					if err != nil {
+						return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+					}
+					config.TlsOptions.Insecure = &b
 				case schema.ConfigKeyPrometheusUsername:
 					config.Username = r.Value
 				case schema.ConfigKeyPrometheusPassword:
