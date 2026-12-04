@@ -11,3 +11,61 @@ permissions:
 jobs:
   go:
     uses: Icinga/github-actions/.github/workflows/go.yml@main
+
+  database:
+    name: Database integration (${{ matrix.database.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - name: MySQL 8.4
+            type: mysql
+            image: mysql:8.4
+            port: 3306
+            health: mysqladmin ping --host=127.0.0.1
+          - name: PostgreSQL 18
+            type: pgsql
+            image: postgres:18
+            port: 5432
+            health: pg_isready --host=127.0.0.1 --username=kdatabase --dbname=kdatabase_test
+
+    env:
+      KDATABASE_TEST_TYPE: ${{ matrix.database.type }}
+      KDATABASE_TEST_HOST: 127.0.0.1
+      KDATABASE_TEST_DATABASE: kdatabase_test
+      KDATABASE_TEST_USER: kdatabase
+      KDATABASE_TEST_PASSWORD: kdatabase-test
+
+    services:
+      database:
+        image: ${{ matrix.database.image }}
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: ${{ env.KDATABASE_TEST_DATABASE }}
+          MYSQL_USER: ${{ env.KDATABASE_TEST_USER }}
+          MYSQL_PASSWORD: ${{ env.KDATABASE_TEST_PASSWORD }}
+          POSTGRES_DB: ${{ env.KDATABASE_TEST_DATABASE }}
+          POSTGRES_USER: ${{ env.KDATABASE_TEST_USER }}
+          POSTGRES_PASSWORD: ${{ env.KDATABASE_TEST_PASSWORD }}
+        ports:
+          - ${{ matrix.database.port }}/tcp
+        options: >-
+          --health-cmd "${{ matrix.database.health }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: >-
+          go test -race -v -count=1 -p=1
+          -run '^Test(ApplySchema|CascadeCleanup)Integration$'
+          ./internal/daemon ./internal/kdatabase
+        env:
+          KDATABASE_TEST_PORT: ${{ job.services.database.ports[format('{0}', matrix.database.port)] }}

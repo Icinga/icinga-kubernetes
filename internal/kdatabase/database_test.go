@@ -135,6 +135,22 @@ func TestUpsertStreamedCascadingWithNilCallback(t *testing.T) {
 	}
 }
 
+func TestUpsertStreamedCascadingWithEmptyRelations(t *testing.T) {
+	t.Parallel()
+
+	db, mock := newTestDB(t, database.MySQL)
+	id := uuid.New()
+	parent := &testParent{Uuid: id}
+	mock.ExpectExec(upsert(db, "test_parent", 1)).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
+
+	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+	defer cancel()
+
+	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{parent})); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDeleteStreamedCascadingWithoutRelations(t *testing.T) {
 	t.Parallel()
 
