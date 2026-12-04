@@ -49,13 +49,14 @@ data:
     # Connection configuration for the database to which Icinga for Kubernetes synchronizes data.
     # This is also the database used in Icinga for Kubernetes Web to view and work with the data.
     database:
-      # Database type. Only 'mysql' is supported yet which is the default.
+      # Database type. Use 'mysql' (default) for MySQL or MariaDB, or 'pgsql' for PostgreSQL.
     #  type: mysql
     
-      # Database host or absolute Unix socket path.
+      # Database host or absolute path to a Unix socket file (MySQL or MariaDB)
+      # or directory (PostgreSQL).
       host: mysql
     
-      # Database port. By default, the MySQL port.
+      # Database port. Defaults to 3306 for 'mysql' and 5432 for 'pgsql'.
     #  port:
     
       # Database name.

@@ -10,19 +10,23 @@ synchronizes monitoring data. This is also the database used in
 [Icinga for Kubernetes Web](https://icinga.com/docs/icinga-kubernetes-web)
 to view and work with the data.
 
-| Option   | Description                                                       |
-|----------|-------------------------------------------------------------------|
-| type     | **Optional.** Only `mysql` is supported yet which is the default. |
-| host     | **Required.** Database host or absolute Unix socket path.         |
-| port     | **Optional.** Database port. By default, the MySQL port.          |
-| database | **Required.** Database name.                                      |
-| user     | **Required.** Database username.                                  |
-| password | **Optional.** Database password.                                  |
-| tls      | **Optional.** Whether to use TLS.                                 |
-| cert     | **Optional.** Path to TLS client certificate.                     |
-| key      | **Optional.** Path to TLS private key.                            |
-| ca       | **Optional.** Path to TLS CA certificate.                         |
-| insecure | **Optional.** Whether not to verify the peer.                     |
+| Option   | Description                                                                      |
+|----------|----------------------------------------------------------------------------------|
+| type     | **Optional.** `mysql` (default) for MySQL or MariaDB, or `pgsql` for PostgreSQL. |
+| host     | **Required.** Database host or Unix socket location.                             |
+| port     | **Optional.** Defaults to `3306` for `mysql` and `5432` for `pgsql`.             |
+| database | **Required.** Database name.                                                     |
+| user     | **Required.** Database username.                                                 |
+| password | **Optional.** Database password.                                                 |
+| tls      | **Optional.** Whether to use TLS.                                                |
+| cert     | **Optional.** Path to TLS client certificate.                                    |
+| key      | **Optional.** Path to TLS private key.                                           |
+| ca       | **Optional.** Path to TLS CA certificate.                                        |
+| insecure | **Optional.** Skip verification of the database server.                          |
+
+For a Unix socket connection, set `host` to the absolute path to the socket
+file for MySQL or MariaDB, or the absolute path to the socket directory for
+PostgreSQL.
 
 ## Logging Configuration
 
@@ -108,14 +112,16 @@ The configurations set by environment variables override the ones set by YAML.
 
 ## Database Configuration
 
-| Env               | Description                                                       |
-|-------------------|-------------------------------------------------------------------|
-| DATABASE_TYPE     | **Optional.** Only `mysql` is supported yet which is the default. |
-| DATABASE_HOST     | **Required.** Database host or absolute Unix socket path.         |
-| DATABASE_PORT     | **Optional.** Database port. By default, the MySQL port.          |
-| DATABASE_DATABASE | **Required.** Database name.                                      |
-| DATABASE_USER     | **Required.** Database username.                                  |
-| DATABASE_PASSWORD | **Optional.** Database password.                                  |
+| Env               | Description                                                                      |
+|-------------------|----------------------------------------------------------------------------------|
+| DATABASE_TYPE     | **Optional.** `mysql` (default) for MySQL or MariaDB, or `pgsql` for PostgreSQL. |
+| DATABASE_HOST     | **Required.** Database host or Unix socket location.                             |
+| DATABASE_PORT     | **Optional.** Defaults to `3306` for `mysql` and `5432` for `pgsql`.             |
+| DATABASE_DATABASE | **Required.** Database name.                                                     |
+| DATABASE_USER     | **Required.** Database username.                                                 |
+| DATABASE_PASSWORD | **Optional.** Database password.                                                 |
+
+See the [database settings](#database-configuration) for Unix socket paths.
 
 ## Logging Configuration
 
