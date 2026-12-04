@@ -12,19 +12,25 @@ CREATE TYPE resource_condition_status AS ENUM ('true', 'false', 'unknown');
 CREATE TYPE address_type AS ENUM ('IPv4', 'IPv6', 'FQDN');
 CREATE TYPE protocol AS ENUM ('TCP', 'UDP', 'SCTP');
 
--- Search suggestions use LIKE on numeric and enum columns. The daemon also
--- uses LIKE to find configuration keys by prefix.
-CREATE OR REPLACE FUNCTION anynonarrayliketext(anynonarray, text)
+-- Search filters use LIKE and NOT LIKE on numeric and enum columns. The daemon
+-- also uses LIKE to find configuration keys by prefix.
+CREATE FUNCTION anynonarrayliketext(anynonarray, text)
   RETURNS bool
-  LANGUAGE plpgsql
-  IMMUTABLE
+  LANGUAGE sql
+  STABLE
+  STRICT
   PARALLEL SAFE
-  AS $$
-    BEGIN
-      RETURN $1::TEXT LIKE $2;
-    END;
-  $$;
+  AS $$ SELECT $1::text LIKE $2 $$;
 CREATE OPERATOR ~~ (LEFTARG=anynonarray, RIGHTARG=text, PROCEDURE=anynonarrayliketext);
+
+CREATE FUNCTION anynonarraynotliketext(anynonarray, text)
+  RETURNS bool
+  LANGUAGE sql
+  STABLE
+  STRICT
+  PARALLEL SAFE
+  AS $$ SELECT NOT ($1 LIKE $2) $$;
+CREATE OPERATOR !~~ (LEFTARG=anynonarray, RIGHTARG=text, PROCEDURE=anynonarraynotliketext);
 
 CREATE TABLE cluster (
   uuid bytea16 NOT NULL,
