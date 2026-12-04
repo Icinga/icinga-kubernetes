@@ -64,6 +64,8 @@ starting the daemon.
 Set `database.type` to `pgsql` and use the PostgreSQL connection settings in the
 [daemon configuration](03-Configuration.md#database-configuration).
 Configure the Icinga for Kubernetes Web resource to use the same database and schema.
+Rendering annotations with PostgreSQL requires a Web module version that converts
+`bytea` streams returned by PDO to strings.
 
 ### Running Within Kubernetes
 

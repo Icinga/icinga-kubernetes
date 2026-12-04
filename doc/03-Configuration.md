@@ -38,6 +38,9 @@ PostgreSQL.
 | options    | **Optional.** Map of component names to log levels, overriding `level` for those components. See [Logging Components](#logging-components).                              |
 | kubernetes | **Optional.** Verbosity of the Kubernetes client libraries, from `0` to `9`. If not set, defaults to `0`. See [Kubernetes Client Logging](#kubernetes-client-logging).   |
 
+When storing synchronized container logs in PostgreSQL, the daemon replaces NUL bytes
+and invalid UTF-8 with the Unicode replacement character (`U+FFFD`).
+
 ## Namespaces Configuration
 
 Namespaces whose resources Icinga for Kubernetes synchronizes.

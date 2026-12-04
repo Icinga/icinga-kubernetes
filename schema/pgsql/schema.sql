@@ -1,5 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS citext;
 
+CREATE DOMAIN bytea16 AS bytea CHECK (octet_length(VALUE) = 16);
+
 CREATE TYPE boolenum AS ENUM ('n', 'y');
 CREATE TYPE image_pull_policy AS ENUM ('Always', 'Never', 'IfNotPresent');
 CREATE TYPE concurrency_policy AS ENUM ('Allow', 'Forbid', 'Replace');
@@ -10,9 +12,8 @@ CREATE TYPE resource_condition_status AS ENUM ('true', 'false', 'unknown');
 CREATE TYPE address_type AS ENUM ('IPv4', 'IPv6', 'FQDN');
 CREATE TYPE protocol AS ENUM ('TCP', 'UDP', 'SCTP');
 
--- IPL ORM renders SQL queries with LIKE operators for all suggestions in the
--- search bar as well as Icinga for Kubernetes to query e.g. the "config" table,
--- which fails for numeric and enum types on PostgreSQL.
+-- Search suggestions use LIKE on numeric and enum columns. The daemon also
+-- uses LIKE to find configuration keys by prefix.
 CREATE OR REPLACE FUNCTION anynonarrayliketext(anynonarray, text)
   RETURNS bool
   LANGUAGE plpgsql
@@ -26,15 +27,15 @@ CREATE OR REPLACE FUNCTION anynonarrayliketext(anynonarray, text)
 CREATE OPERATOR ~~ (LEFTARG=anynonarray, RIGHTARG=text, PROCEDURE=anynonarrayliketext);
 
 CREATE TABLE cluster (
-  uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
   name citext,
 
   CONSTRAINT pk_cluster PRIMARY KEY (uuid)
 );
 
 CREATE TABLE annotation (
-  uuid uuid NOT NULL,
-  resource_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  resource_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   value bytea NOT NULL,
 
@@ -45,8 +46,8 @@ CREATE INDEX idx_annotation_resource_uuid ON annotation (resource_uuid);
 COMMENT ON INDEX idx_annotation_resource_uuid IS 'Filter for annotations of a resource';
 
 CREATE TABLE label (
-  uuid uuid NOT NULL,
-  resource_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  resource_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   value citext NOT NULL,
 
@@ -57,8 +58,8 @@ CREATE INDEX idx_label_resource_uuid ON label (resource_uuid);
 COMMENT ON INDEX idx_label_resource_uuid IS 'Filter for labels of a resource';
 
 CREATE TABLE config_map (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -66,7 +67,7 @@ CREATE TABLE config_map (
   immutable boolenum NOT NULL,
   created bigint NOT NULL,
   deleted bigint,
-  
+
   CONSTRAINT pk_config_map PRIMARY KEY (uuid)
 );
 
@@ -74,8 +75,8 @@ CREATE INDEX idx_config_map_deleted ON config_map (cluster_uuid, deleted);
 COMMENT ON INDEX idx_config_map_deleted IS 'Filter for purging soft-deleted config maps';
 
 CREATE TABLE container (
-  uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   image citext NOT NULL,
   image_pull_policy image_pull_policy,
@@ -98,8 +99,8 @@ CREATE INDEX idx_container_pod_uuid ON container (pod_uuid);
 COMMENT ON INDEX idx_container_pod_uuid IS 'Filter for containers of a pod';
 
 CREATE TABLE init_container (
-  uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   image citext NOT NULL,
   image_pull_policy image_pull_policy,
@@ -119,8 +120,8 @@ CREATE INDEX idx_init_container_pod_uuid ON init_container (pod_uuid);
 COMMENT ON INDEX idx_init_container_pod_uuid IS 'Filter for init containers of a pod';
 
 CREATE TABLE sidecar_container (
-  uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   image citext NOT NULL,
   image_pull_policy image_pull_policy,
@@ -143,8 +144,8 @@ CREATE INDEX idx_sidecar_container_pod_uuid ON sidecar_container (pod_uuid);
 COMMENT ON INDEX idx_sidecar_container_pod_uuid IS 'Filter for sidecar containers of a pod';
 
 CREATE TABLE container_device (
-  container_uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  container_uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   path citext NOT NULL,
 
@@ -152,8 +153,8 @@ CREATE TABLE container_device (
 );
 
 CREATE TABLE container_log (
-  container_uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  container_uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   logs text NOT NULL,
   last_update bigint NOT NULL,
 
@@ -161,8 +162,8 @@ CREATE TABLE container_log (
 );
 
 CREATE TABLE container_mount (
-  container_uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  container_uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   volume_name citext NOT NULL,
   path citext NOT NULL,
   sub_path citext,
@@ -172,8 +173,8 @@ CREATE TABLE container_mount (
 );
 
 CREATE TABLE cron_job (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -190,7 +191,7 @@ CREATE TABLE cron_job (
   last_successful_time bigint,
   icinga_state icinga_state NOT NULL,
   icinga_state_reason text NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -201,35 +202,35 @@ CREATE INDEX idx_cron_job_deleted ON cron_job (cluster_uuid, deleted);
 COMMENT ON INDEX idx_cron_job_deleted IS 'Filter for purging soft-deleted cron jobs';
 
 CREATE TABLE daemon_set (
-    uuid uuid NOT NULL,
-    cluster_uuid uuid NOT NULL,
-    namespace citext NOT NULL,
-    name citext NOT NULL,
-    uid citext NOT NULL,
-    resource_version varchar(255) NOT NULL,
-    update_strategy update_strategy NOT NULL,
-    min_ready_seconds int NOT NULL,
-    desired_number_scheduled int NOT NULL,
-    current_number_scheduled int NOT NULL,
-    number_misscheduled int NOT NULL,
-    number_ready int NOT NULL,
-    update_number_scheduled int NOT NULL,
-    number_available int NOT NULL,
-    number_unavailable int NOT NULL,
-    yaml bytea,
-    icinga_state icinga_state NOT NULL,
-    icinga_state_reason text NOT NULL,
-    created bigint NOT NULL,
-    deleted bigint,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
+  namespace citext NOT NULL,
+  name citext NOT NULL,
+  uid citext NOT NULL,
+  resource_version varchar(255) NOT NULL,
+  update_strategy update_strategy NOT NULL,
+  min_ready_seconds int NOT NULL,
+  desired_number_scheduled int NOT NULL,
+  current_number_scheduled int NOT NULL,
+  number_misscheduled int NOT NULL,
+  number_ready int NOT NULL,
+  update_number_scheduled int NOT NULL,
+  number_available int NOT NULL,
+  number_unavailable int NOT NULL,
+  yaml text,
+  icinga_state icinga_state NOT NULL,
+  icinga_state_reason text NOT NULL,
+  created bigint NOT NULL,
+  deleted bigint,
 
-    CONSTRAINT pk_daemon_set PRIMARY KEY (uuid)
+  CONSTRAINT pk_daemon_set PRIMARY KEY (uuid)
 );
 
 CREATE INDEX idx_daemon_set_deleted ON daemon_set (cluster_uuid, deleted);
 COMMENT ON INDEX idx_daemon_set_deleted IS 'Filter for purging soft-deleted daemon sets';
 
 CREATE TABLE daemon_set_condition (
-  daemon_set_uuid uuid NOT NULL,
+  daemon_set_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_transition bigint NOT NULL,
@@ -240,8 +241,8 @@ CREATE TABLE daemon_set_condition (
 );
 
 CREATE TABLE daemon_set_owner (
-  daemon_set_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  daemon_set_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -254,8 +255,8 @@ CREATE TABLE daemon_set_owner (
 CREATE TYPE deployment_strategy AS ENUM ('Recreate', 'RollingUpdate');
 
 CREATE TABLE deployment (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -270,7 +271,7 @@ CREATE TABLE deployment (
   ready_replicas int NOT NULL,
   available_replicas int NOT NULL,
   unavailable_replicas int NOT NULL,
-  yaml bytea,
+  yaml text,
   icinga_state icinga_state NOT NULL,
   icinga_state_reason text NOT NULL,
   created bigint NOT NULL,
@@ -283,7 +284,7 @@ CREATE INDEX idx_deployment_deleted ON deployment (cluster_uuid, deleted);
 COMMENT ON INDEX idx_deployment_deleted IS 'Filter for purging soft-deleted deployments';
 
 CREATE TABLE deployment_condition (
-  deployment_uuid uuid NOT NULL,
+  deployment_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_update bigint NOT NULL,
@@ -295,8 +296,8 @@ CREATE TABLE deployment_condition (
 );
 
 CREATE TABLE deployment_owner (
-  deployment_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  deployment_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -307,8 +308,8 @@ CREATE TABLE deployment_owner (
 );
 
 CREATE TABLE endpoint (
-  uuid uuid NOT NULL,
-  endpoint_slice_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  endpoint_slice_uuid bytea16 NOT NULL,
   host_name citext NOT NULL,
   node_name citext NOT NULL,
   ready boolenum,
@@ -324,8 +325,8 @@ CREATE TABLE endpoint (
 );
 
 CREATE TABLE endpoint_slice (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -343,7 +344,7 @@ COMMENT ON INDEX idx_endpoint_slice_deleted IS 'Filter for purging soft-deleted 
 CREATE TYPE endpoint_target_ref_kind AS ENUM ('pod', 'node');
 
 CREATE TABLE endpoint_target_ref (
-  endpoint_slice_uuid uuid NOT NULL,
+  endpoint_slice_uuid bytea16 NOT NULL,
   kind endpoint_target_ref_kind,
   namespace citext NOT NULL,
   name citext NOT NULL,
@@ -355,9 +356,9 @@ CREATE TABLE endpoint_target_ref (
 );
 
 CREATE TABLE event (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
-  reference_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
+  reference_uuid bytea16 NOT NULL,
   namespace varchar(255) NOT NULL,
   name varchar(270) NOT NULL,
   uid varchar(255) NOT NULL,
@@ -374,7 +375,7 @@ CREATE TABLE event (
   first_seen bigint NOT NULL,
   last_seen bigint NOT NULL,
   count int NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
 
   CONSTRAINT pk_event PRIMARY KEY (uuid)
@@ -384,13 +385,13 @@ CREATE INDEX idx_event_created ON event (created);
 COMMENT ON INDEX idx_event_created IS 'Filter for deleting old events';
 
 CREATE TABLE ingress (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
   resource_version varchar(255) NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -401,9 +402,9 @@ CREATE INDEX idx_ingress_deleted ON ingress (cluster_uuid, deleted);
 COMMENT ON INDEX idx_ingress_deleted IS 'Filter for purging soft-deleted ingresses';
 
 CREATE TABLE ingress_backend_resource (
-  resource_uuid uuid NOT NULL,
-  ingress_uuid uuid NOT NULL,
-  ingress_rule_uuid uuid,
+  resource_uuid bytea16 NOT NULL,
+  ingress_uuid bytea16 NOT NULL,
+  ingress_rule_uuid bytea16,
   api_group citext,
   kind citext NOT NULL,
   name citext NOT NULL,
@@ -412,9 +413,9 @@ CREATE TABLE ingress_backend_resource (
 );
 
 CREATE TABLE ingress_backend_service (
-  service_uuid uuid NOT NULL,
-  ingress_uuid uuid NOT NULL,
-  ingress_rule_uuid uuid,
+  service_uuid bytea16 NOT NULL,
+  ingress_uuid bytea16 NOT NULL,
+  ingress_rule_uuid bytea16,
   service_name citext NOT NULL,
   service_port_name citext,
   service_port_number int,
@@ -425,9 +426,9 @@ CREATE TABLE ingress_backend_service (
 CREATE TYPE ingress_rule_path_type AS ENUM ('Exact', 'Prefix', 'ImplementationSpecific');
 
 CREATE TABLE ingress_rule (
-  uuid uuid NOT NULL,
-  backend_uuid uuid NOT NULL,
-  ingress_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  backend_uuid bytea16 NOT NULL,
+  ingress_uuid bytea16 NOT NULL,
   host citext,
   path citext,
   path_type ingress_rule_path_type NOT NULL,
@@ -436,7 +437,7 @@ CREATE TABLE ingress_rule (
 );
 
 CREATE TABLE ingress_tls (
-  ingress_uuid uuid NOT NULL,
+  ingress_uuid bytea16 NOT NULL,
   tls_host citext NOT NULL,
   tls_secret citext,
 
@@ -446,8 +447,8 @@ CREATE TABLE ingress_tls (
 CREATE TYPE job_completion_mode AS ENUM ('NonIndexed', 'Indexed');
 
 CREATE TABLE job (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -464,7 +465,7 @@ CREATE TABLE job (
   active int NOT NULL,
   succeeded int NOT NULL,
   failed int NOT NULL,
-  yaml bytea,
+  yaml text,
   icinga_state icinga_state NOT NULL,
   icinga_state_reason text NOT NULL,
   created bigint NOT NULL,
@@ -477,7 +478,7 @@ CREATE INDEX idx_job_deleted ON job (cluster_uuid, deleted);
 COMMENT ON INDEX idx_job_deleted IS 'Filter for purging soft-deleted jobs';
 
 CREATE TABLE job_condition (
-  job_uuid uuid NOT NULL,
+  job_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_probe bigint,
@@ -489,8 +490,8 @@ CREATE TABLE job_condition (
 );
 
 CREATE TABLE job_owner (
-  job_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  job_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -503,14 +504,14 @@ CREATE TABLE job_owner (
 CREATE TYPE namespace_phase AS ENUM ('Active', 'Terminating');
 
 CREATE TABLE namespace (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL, /* TODO: Remove. A namespace does not have a namespace. */
   name citext NOT NULL,
   uid citext NOT NULL,
   resource_version varchar(255) NOT NULL,
   phase namespace_phase NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -521,7 +522,7 @@ CREATE INDEX idx_namespace_deleted ON namespace (cluster_uuid, deleted);
 COMMENT ON INDEX idx_namespace_deleted IS 'Filter for purging soft-deleted namespaces';
 
 CREATE TABLE namespace_condition (
-  namespace_uuid uuid NOT NULL,
+  namespace_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_transition bigint NOT NULL,
@@ -532,8 +533,8 @@ CREATE TABLE namespace_condition (
 );
 
 CREATE TABLE node (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -547,7 +548,7 @@ CREATE TABLE node (
   memory_capacity bigint NOT NULL,
   memory_allocatable bigint NOT NULL,
   pod_capacity int NOT NULL,
-  yaml bytea,
+  yaml text,
   roles varchar(255) NOT NULL,
   machine_id varchar(255) NOT NULL,
   system_uuid varchar(255) NOT NULL,
@@ -571,7 +572,7 @@ CREATE INDEX idx_node_deleted ON node (cluster_uuid, deleted);
 COMMENT ON INDEX idx_node_deleted IS 'Filter for purging soft-deleted nodes';
 
 CREATE TABLE node_condition (
-  node_uuid uuid NOT NULL,
+  node_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_heartbeat bigint NOT NULL,
@@ -583,7 +584,7 @@ CREATE TABLE node_condition (
 );
 
 CREATE TABLE node_volume (
-  node_uuid uuid NOT NULL,
+  node_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   device_path citext NOT NULL,
   mounted boolenum NOT NULL,
@@ -596,8 +597,8 @@ CREATE TYPE persistent_volume_mode AS ENUM ('Filesystem', 'Block');
 CREATE TYPE persistent_volume_reclaim_policy AS ENUM ('Recycle', 'Delete', 'Retain');
 
 CREATE TABLE persistent_volume (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -612,7 +613,7 @@ CREATE TABLE persistent_volume (
   storage_class citext,
   volume_source text NOT NULL,
   reclaim_policy persistent_volume_reclaim_policy NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -623,7 +624,7 @@ CREATE INDEX idx_persistent_volume_deleted ON persistent_volume (cluster_uuid, d
 COMMENT ON INDEX idx_persistent_volume_deleted IS 'Filter for purging soft-deleted persistent volumes';
 
 CREATE TABLE persistent_volume_claim_ref (
-  persistent_volume_uuid uuid NOT NULL,
+  persistent_volume_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -636,8 +637,8 @@ CREATE TYPE pod_phase AS ENUM ('Pending', 'Running', 'Succeeded', 'Failed');
 CREATE TYPE pod_qos AS ENUM ('Guaranteed', 'Burstable', 'BestEffort');
 
 CREATE TABLE pod (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -656,7 +657,7 @@ CREATE TABLE pod (
   reason varchar(255),
   message text,
   qos pod_qos,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -667,7 +668,7 @@ CREATE INDEX idx_pod_deleted ON pod (cluster_uuid, deleted);
 COMMENT ON INDEX idx_pod_deleted IS 'Filter for purging soft-deleted pods';
 
 CREATE TABLE pod_condition (
-  pod_uuid uuid NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_probe bigint,
@@ -693,8 +694,8 @@ CREATE TABLE pod_metrics (
 );
 
 CREATE TABLE pod_owner (
-  pod_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  pod_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -705,7 +706,7 @@ CREATE TABLE pod_owner (
 );
 
 CREATE TABLE pod_pvc (
-  pod_uuid uuid NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   volume_name citext NOT NULL,
   claim_name citext NOT NULL,
   read_only boolenum NOT NULL,
@@ -714,7 +715,7 @@ CREATE TABLE pod_pvc (
 );
 
 CREATE TABLE pod_volume (
-  pod_uuid uuid NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   volume_name citext NOT NULL,
   type citext NOT NULL,
   source text NOT NULL,
@@ -723,7 +724,7 @@ CREATE TABLE pod_volume (
 );
 
 CREATE TABLE prometheus_cluster_metric (
-  cluster_uuid uuid NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   timestamp bigint NOT NULL,
   category varchar(255) NOT NULL,
   name varchar(255) NOT NULL,
@@ -736,7 +737,7 @@ CREATE INDEX idx_prometheus_cluster_metric_timestamp ON prometheus_cluster_metri
 COMMENT ON INDEX idx_prometheus_cluster_metric_timestamp IS 'Filter for deleting old cluster metrics';
 
 CREATE TABLE prometheus_container_metric (
-  container_uuid uuid NOT NULL,
+  container_uuid bytea16 NOT NULL,
   timestamp bigint NOT NULL,
   category varchar(255) NOT NULL,
   name varchar(255) NOT NULL,
@@ -749,7 +750,7 @@ CREATE INDEX idx_prometheus_container_metric_timestamp ON prometheus_container_m
 COMMENT ON INDEX idx_prometheus_container_metric_timestamp IS 'Filter for deleting old container metrics';
 
 CREATE TABLE prometheus_node_metric (
-  node_uuid uuid NOT NULL,
+  node_uuid bytea16 NOT NULL,
   timestamp bigint NOT NULL,
   category varchar(255) NOT NULL,
   name varchar(255) NOT NULL,
@@ -762,7 +763,7 @@ CREATE INDEX idx_prometheus_node_metric_timestamp ON prometheus_node_metric (tim
 COMMENT ON INDEX idx_prometheus_node_metric_timestamp IS 'Filter for deleting old node metrics';
 
 CREATE TABLE prometheus_pod_metric (
-  pod_uuid uuid NOT NULL,
+  pod_uuid bytea16 NOT NULL,
   timestamp bigint NOT NULL,
   category varchar(255) NOT NULL,
   name varchar(255) NOT NULL,
@@ -778,8 +779,8 @@ CREATE TYPE pvc_phase AS ENUM ('Pending', 'Bound', 'Lost');
 CREATE TYPE pvc_volume_mode AS ENUM ('Block', 'Filesystem');
 
 CREATE TABLE pvc (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -792,7 +793,7 @@ CREATE TABLE pvc (
   volume_name citext,
   volume_mode pvc_volume_mode,
   storage_class citext,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -803,7 +804,7 @@ CREATE INDEX idx_pvc_deleted ON pvc (cluster_uuid, deleted);
 COMMENT ON INDEX idx_pvc_deleted IS 'Filter for purging soft-deleted PVCs';
 
 CREATE TABLE pvc_condition (
-  pvc_uuid uuid NOT NULL,
+  pvc_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_probe bigint,
@@ -815,8 +816,8 @@ CREATE TABLE pvc_condition (
 );
 
 CREATE TABLE replica_set (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -827,7 +828,7 @@ CREATE TABLE replica_set (
   fully_labeled_replicas int NOT NULL,
   ready_replicas int NOT NULL,
   available_replicas int NOT NULL,
-  yaml bytea,
+  yaml text,
   icinga_state icinga_state NOT NULL,
   icinga_state_reason text NOT NULL,
   created bigint NOT NULL,
@@ -840,7 +841,7 @@ CREATE INDEX idx_replica_set_deleted ON replica_set (cluster_uuid, deleted);
 COMMENT ON INDEX idx_replica_set_deleted IS 'Filter for purging soft-deleted replica sets';
 
 CREATE TABLE replica_set_condition (
-  replica_set_uuid uuid NOT NULL,
+  replica_set_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_transition bigint NOT NULL,
@@ -851,8 +852,8 @@ CREATE TABLE replica_set_condition (
 );
 
 CREATE TABLE replica_set_owner (
-  replica_set_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  replica_set_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -863,8 +864,8 @@ CREATE TABLE replica_set_owner (
 );
 
 CREATE TABLE secret (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -887,8 +888,8 @@ CREATE TYPE ip_families AS ENUM ('IPv4', 'IPv6', 'DualStack', 'Unknown');
 CREATE TYPE ip_family_policy AS ENUM ('SingleStack', 'PreferDualStack', 'RequireDualStack');
 
 CREATE TABLE service (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -907,7 +908,7 @@ CREATE TABLE service (
   allocate_load_balancer_node_ports boolenum NOT NULL,
   load_balancer_class citext,
   internal_traffic_policy service_traffic_policy NOT NULL,
-  yaml bytea,
+  yaml text,
   created bigint NOT NULL,
   deleted bigint,
 
@@ -918,7 +919,7 @@ CREATE INDEX idx_service_deleted ON service (cluster_uuid, deleted);
 COMMENT ON INDEX idx_service_deleted IS 'Filter for purging soft-deleted services';
 
 CREATE TABLE service_condition (
-  service_uuid uuid NOT NULL,
+  service_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   observed_generation bigint,
@@ -930,8 +931,8 @@ CREATE TABLE service_condition (
 );
 
 CREATE TABLE service_pod (
-  service_uuid uuid NOT NULL,
-  pod_uuid uuid NOT NULL,
+  service_uuid bytea16 NOT NULL,
+  pod_uuid bytea16 NOT NULL,
 
   CONSTRAINT pk_service_pod PRIMARY KEY (service_uuid, pod_uuid)
 );
@@ -940,7 +941,7 @@ CREATE INDEX idx_service_pod_pod_uuid ON service_pod (pod_uuid);
 COMMENT ON INDEX idx_service_pod_pod_uuid IS 'Filter for links of a pod';
 
 CREATE TABLE service_port (
-  service_uuid uuid NOT NULL,
+  service_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   protocol protocol NOT NULL,
   app_protocol citext NOT NULL,
@@ -952,8 +953,8 @@ CREATE TABLE service_port (
 );
 
 CREATE TABLE service_selector (
-  uuid uuid NOT NULL,
-  service_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  service_uuid bytea16 NOT NULL,
   name citext NOT NULL,
   value citext NOT NULL,
 
@@ -967,8 +968,8 @@ CREATE TYPE pod_management_policy AS ENUM ('OrderedReady', 'Parallel');
 CREATE TYPE pvc_retention_policy AS ENUM ('Retain', 'Delete');
 
 CREATE TABLE stateful_set (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   namespace citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -986,7 +987,7 @@ CREATE TABLE stateful_set (
   current_replicas int NOT NULL,
   updated_replicas int NOT NULL,
   available_replicas int NOT NULL,
-  yaml bytea,
+  yaml text,
   icinga_state icinga_state NOT NULL,
   icinga_state_reason text NOT NULL,
   created bigint NOT NULL,
@@ -999,7 +1000,7 @@ CREATE INDEX idx_stateful_set_deleted ON stateful_set (cluster_uuid, deleted);
 COMMENT ON INDEX idx_stateful_set_deleted IS 'Filter for purging soft-deleted stateful sets';
 
 CREATE TABLE stateful_set_condition (
-  stateful_set_uuid uuid NOT NULL,
+  stateful_set_uuid bytea16 NOT NULL,
   type citext NOT NULL,
   status resource_condition_status NOT NULL,
   last_transition bigint NOT NULL,
@@ -1010,8 +1011,8 @@ CREATE TABLE stateful_set_condition (
 );
 
 CREATE TABLE stateful_set_owner (
-  stateful_set_uuid uuid NOT NULL,
-  owner_uuid uuid NOT NULL,
+  stateful_set_uuid bytea16 NOT NULL,
+  owner_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   name citext NOT NULL,
   uid citext NOT NULL,
@@ -1022,7 +1023,7 @@ CREATE TABLE stateful_set_owner (
 );
 
 CREATE TABLE favorite (
-  resource_uuid uuid NOT NULL,
+  resource_uuid bytea16 NOT NULL,
   kind citext NOT NULL,
   username citext NOT NULL,
   priority int,
@@ -1034,8 +1035,8 @@ CREATE INDEX idx_favorite_username ON favorite (username, kind);
 COMMENT ON INDEX idx_favorite_username IS 'Favorites filtered by username and kind';
 
 CREATE TABLE kubernetes_instance (
-  uuid uuid NOT NULL,
-  cluster_uuid uuid NOT NULL,
+  uuid bytea16 NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   version varchar(255) NOT NULL,
   kubernetes_version varchar(255) NOT NULL,
   kubernetes_heartbeat bigint,
@@ -1054,13 +1055,15 @@ CREATE TYPE config_key AS ENUM (
   'prometheus.url',
   'prometheus.insecure',
   'prometheus.username',
-  'prometheus.password'
+  'prometheus.password',
+  'prometheus.token',
+  'prometheus.token_file'
 );
 
 CREATE TABLE config (
-  cluster_uuid uuid NOT NULL,
+  cluster_uuid bytea16 NOT NULL,
   "key" config_key NOT NULL,
-  value varchar(255) NOT NULL,
+  value text NOT NULL,
   locked boolenum NOT NULL,
 
   CONSTRAINT pk_config PRIMARY KEY ("key", cluster_uuid)
