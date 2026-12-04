@@ -28,21 +28,21 @@ func NewEvent() Resource {
 	return &Event{}
 }
 
-func (e *Event) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (e *Event) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	e.ObtainMeta(k8s, clusterUuid)
 
 	event := k8s.(*keventsv1.Event)
 
 	e.ReferenceUuid = EnsureUUID(event.Regarding.UID)
-	e.ReportingController = types.MakeString(event.ReportingController, types.TransformEmptyStringToNull)
-	e.ReportingInstance = types.MakeString(event.ReportingInstance, types.TransformEmptyStringToNull)
-	e.Action = types.MakeString(event.Action, types.TransformEmptyStringToNull)
-	e.Reason = event.Reason
-	e.Note = event.Note
-	e.Type = event.Type
-	e.ReferenceKind = event.Regarding.Kind
-	e.ReferenceNamespace = types.MakeString(event.Regarding.Namespace, types.TransformEmptyStringToNull)
-	e.ReferenceName = event.Regarding.Name
+	e.ReportingController = types.MakeString(formatText(event.ReportingController), types.TransformEmptyStringToNull)
+	e.ReportingInstance = types.MakeString(formatText(event.ReportingInstance), types.TransformEmptyStringToNull)
+	e.Action = types.MakeString(formatText(event.Action), types.TransformEmptyStringToNull)
+	e.Reason = formatText(event.Reason)
+	e.Note = formatText(event.Note)
+	e.Type = formatText(event.Type)
+	e.ReferenceKind = formatText(event.Regarding.Kind)
+	e.ReferenceNamespace = types.MakeString(formatText(event.Regarding.Namespace), types.TransformEmptyStringToNull)
+	e.ReferenceName = formatText(event.Regarding.Name)
 
 	if !event.EventTime.Time.IsZero() {
 		e.FirstSeen = types.UnixMilli(event.EventTime.Time)

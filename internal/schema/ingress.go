@@ -78,7 +78,7 @@ func NewIngress() Resource {
 	return &Ingress{}
 }
 
-func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	i.ObtainMeta(k8s, clusterUuid)
 
 	ingress := k8s.(*networkingv1.Ingress)
@@ -111,8 +111,8 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 					ResourceUuid: resourceUuid,
 					IngressUuid:  i.Uuid,
 					ApiGroup:     types.MakeString(*ingress.Spec.DefaultBackend.Resource.APIGroup),
-					Kind:         ingress.Spec.DefaultBackend.Resource.Kind,
-					Name:         ingress.Spec.DefaultBackend.Resource.Name,
+					Kind:         formatText(ingress.Spec.DefaultBackend.Resource.Kind),
+					Name:         formatText(ingress.Spec.DefaultBackend.Resource.Name),
 				})
 			}
 		}
@@ -142,7 +142,7 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 					BackendUuid: serviceUuid,
 					IngressUuid: i.Uuid,
 					Host:        types.MakeString(rules.Host, types.TransformEmptyStringToNull),
-					Path:        types.MakeString(ruleValue.Path, types.TransformEmptyStringToNull),
+					Path:        types.MakeString(formatText(ruleValue.Path), types.TransformEmptyStringToNull),
 					PathType:    pathType,
 				})
 			} else if ruleValue.Backend.Resource != nil {
@@ -157,15 +157,15 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 					IngressUuid:     i.Uuid,
 					IngressRuleUuid: ingressRuleUuid,
 					ApiGroup:        apiGroup,
-					Kind:            ruleValue.Backend.Resource.Kind,
-					Name:            ruleValue.Backend.Resource.Name,
+					Kind:            formatText(ruleValue.Backend.Resource.Kind),
+					Name:            formatText(ruleValue.Backend.Resource.Name),
 				})
 				i.IngressRule = append(i.IngressRule, IngressRule{
 					Uuid:        ingressRuleUuid,
 					IngressUuid: i.Uuid,
 					BackendUuid: resourceUuid,
 					Host:        types.MakeString(rules.Host, types.TransformEmptyStringToNull),
-					Path:        types.MakeString(ruleValue.Path, types.TransformEmptyStringToNull),
+					Path:        types.MakeString(formatText(ruleValue.Path), types.TransformEmptyStringToNull),
 					PathType:    pathType,
 				})
 			}
@@ -189,7 +189,7 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: i.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

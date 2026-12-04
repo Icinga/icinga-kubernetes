@@ -59,7 +59,7 @@ func NewEndpointSlice() Resource {
 	return &EndpointSlice{}
 }
 
-func (e *EndpointSlice) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (e *EndpointSlice) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	e.ObtainMeta(k8s, clusterUuid)
 
 	endpointSlice := k8s.(*kdiscoveryv1.EndpointSlice)
@@ -133,12 +133,12 @@ func (e *EndpointSlice) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		}
 		e.EndpointTargetRefs = append(e.EndpointTargetRefs, EndpointTargetRef{
 			EndpointSliceUuid: e.Uuid,
-			Kind:              types.MakeString(targetRef.Kind, types.TransformEmptyStringToNull),
-			Namespace:         targetRef.Namespace,
-			Name:              targetRef.Name,
+			Kind:              types.MakeString(strings.ToLower(targetRef.Kind), types.TransformEmptyStringToNull),
+			Namespace:         formatText(targetRef.Namespace),
+			Name:              formatText(targetRef.Name),
 			Uid:               targetRef.UID,
-			ApiVersion:        targetRef.APIVersion,
-			ResourceVersion:   targetRef.ResourceVersion,
+			ApiVersion:        formatText(targetRef.APIVersion),
+			ResourceVersion:   formatText(targetRef.ResourceVersion),
 		})
 	}
 }

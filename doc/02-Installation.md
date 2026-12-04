@@ -25,22 +25,55 @@ include the following:
 
 ### Setting up the Database
 
-A MySQL (≥8.0) or MariaDB (≥10.5) database is required to run Icinga for Kubernetes.
-Please follow the steps, which guide you through setting up the database and user,
-and importing the schema.
+Icinga for Kubernetes requires a MySQL (≥8.0), MariaDB (≥10.5), or PostgreSQL
+database. Create a dedicated database and login for the daemon. On startup, the daemon
+imports the schema into an empty database or applies pending schema migrations.
 
 #### Setting up a MySQL or MariaDB Database
 
-Set up a MySQL database for Icinga for Kubernetes:
+Run these statements as a database administrator and replace `CHANGEME` with a
+password for the daemon.
 
-```
+```sql
 CREATE DATABASE kubernetes;
 CREATE USER 'kubernetes'@'localhost' IDENTIFIED BY 'CHANGEME';
 GRANT ALL ON kubernetes.* TO 'kubernetes'@'localhost';
 ```
 
-Icinga for Kubernetes automatically imports the schema on first start and also
-applies schema migrations if required.
+#### Setting up a PostgreSQL Database
+
+Make the `citext` extension available on the PostgreSQL server. Some distributions
+provide it in the `postgresql-contrib` package.
+
+Run these commands in `psql` as a database administrator. The `\password` command
+prompts for a password for the daemon.
+
+```sql
+CREATE ROLE kubernetes LOGIN;
+\password kubernetes
+CREATE DATABASE kubernetes OWNER kubernetes;
+```
+
+The daemon creates its tables and other objects in its current schema, typically
+`public`. If your database uses custom schema permissions, give the daemon role
+`USAGE` and `CREATE` on that schema. If your PostgreSQL service restricts
+extension creation, have a database administrator run
+`CREATE EXTENSION IF NOT EXISTS citext;` in the `kubernetes` database before
+starting the daemon.
+
+If `citext` is installed in a separate schema, put the application schema first in
+`search_path` and include the trusted schema that contains `citext`. Set this search
+path for both the daemon and Icinga for Kubernetes Web database connections. Grant both
+connection roles `USAGE` on the extension schema.
+
+Set `database.type` to `pgsql` and use the PostgreSQL connection settings in the
+[daemon configuration](03-Configuration.md#database-configuration).
+Configure the Icinga for Kubernetes Web resource to use the same database and schema.
+
+Use a Web module version that converts PostgreSQL `bytea` annotation streams to
+strings and supports PostgreSQL binary UUID filters in metric queries. Without stream
+conversion, annotations fail to render. Without UUID filter support, node, pod, and
+workload metric charts show no data.
 
 ### Running Within Kubernetes
 
@@ -249,4 +282,21 @@ With Icinga for Kubernetes and the database fully set up, you have completed the
 instructions here and can proceed to
 [installing Icinga for Kubernetes Web](https://icinga.com/docs/icinga-kubernetes-web/latest/doc/02-Installation/)
 which connects to the database to display and work with the monitoring data.
+
+## Upgrading an Existing Installation
+
+Stop all daemon instances that share the database and back up the database before
+upgrading. Start one upgraded instance and wait for its schema migration to finish
+before starting the other instances. Use a version of Icinga for Kubernetes Web that
+supports the upgraded schema.
+
+The MySQL and MariaDB migration to schema version `v0.5.0` recreates the annotation,
+label, and service selector tables. The daemon repopulates these tables as it
+synchronizes Kubernetes resources.
+
+To switch from MySQL or MariaDB to PostgreSQL, set up a new PostgreSQL database and
+point the daemon and Web module at it. The daemon creates the schema and synchronizes
+the current Kubernetes resources. Schema migrations apply within the configured
+database engine. Data such as historical metrics and saved settings remains in the
+original database.
 <!-- {% endif %} -->

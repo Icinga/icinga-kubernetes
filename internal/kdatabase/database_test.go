@@ -2,7 +2,7 @@ package kdatabase
 
 import (
 	"context"
-	"database/sql/driver"
+	sqldriver "database/sql/driver"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,92 +22,131 @@ import (
 
 const testTimeout = time.Second * 10
 
+var drivers = map[string]string{
+	"MySQL":      database.MySQL,
+	"PostgreSQL": database.PostgreSQL,
+}
+
 func TestUpsertStreamedCascadingWithoutRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
-	upserted := &collector[database.Entity]{}
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	l1, l2 := uuid.New(), uuid.New()
-	labels := []database.Entity{&testLabel{Uuid: l1}, &testLabel{Uuid: l2}}
+			db, mock := newTestDB(t, driver)
+			upserted := &collector[database.Entity]{}
 
-	mock.ExpectExec(upsert("test_label", 2)).WithArgs(l1, l2).WillReturnResult(sqlmock.NewResult(0, 2))
+			l1, l2 := uuid.New(), uuid.New()
+			labels := []database.Entity{&testLabel{Uuid: l1}, &testLabel{Uuid: l2}}
 
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+			mock.ExpectExec(upsert(db, "test_label", 2)).WithArgs(l1, l2).WillReturnResult(sqlmock.NewResult(0, 2))
 
-	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice(labels), upserted.onSuccess); err != nil {
-		t.Fatal(err)
-	}
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
 
-	want := entityIds(labels...)
-	got := entityIds(upserted.all()...)
-	if !slices.Equal(got, want) {
-		t.Errorf("callback: got %v, want %v", got, want)
+			if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice(labels), upserted.onSuccess); err != nil {
+				t.Fatal(err)
+			}
+
+			want := entityIds(labels...)
+			got := entityIds(upserted.all()...)
+			if !slices.Equal(got, want) {
+				t.Errorf("callback: got %v, want %v", got, want)
+			}
+		})
 	}
 }
 
 func TestUpsertStreamedCascadingWithRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
-	upserted := &collector[database.Entity]{}
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	p1, p2 := uuid.New(), uuid.New()
-	l1, l2, l3, l4 := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	c1, t1, n1 := uuid.New(), uuid.New(), uuid.New()
+			db, mock := newTestDB(t, driver)
+			upserted := &collector[database.Entity]{}
 
-	first := &testParent{
-		Uuid:         p1,
-		Labels:       []testLabel{{Uuid: l1}, {Uuid: l2}},
-		PrimaryLabel: &testLabel{Uuid: l3},
-		Children:     []*testChild{{Uuid: c1, Toys: []testToy{{Uuid: t1}}}},
-		Notes:        []testNote{{Uuid: n1}},
-	}
-	second := &testParent{
-		Uuid:   p2,
-		Labels: []testLabel{{Uuid: l4}},
-	}
+			p1, p2 := uuid.New(), uuid.New()
+			l1, l2, l3, l4 := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+			c1, t1, n1 := uuid.New(), uuid.New(), uuid.New()
 
-	mock.ExpectExec(upsert("test_parent", 2)).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
-	// Labels and PrimaryLabel share the stream of their table, so they are
-	// upserted together, but in no particular order, as each relation is
-	// streamed concurrently. The nil PrimaryLabel of the second parent is
-	// skipped.
-	labels := oneOf{l1, l2, l3, l4}
-	mock.ExpectExec(upsert("test_label", 4)).WithArgs(labels, labels, labels, labels).WillReturnResult(sqlmock.NewResult(0, 4))
-	mock.ExpectExec(upsert("test_child", 1)).WithArgs(c1).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(upsert("test_toy", 1)).WithArgs(t1).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(upsert("test_note", 1)).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
+			first := &testParent{
+				Uuid:         p1,
+				Labels:       []testLabel{{Uuid: l1}, {Uuid: l2}},
+				PrimaryLabel: &testLabel{Uuid: l3},
+				Children:     []*testChild{{Uuid: c1, Toys: []testToy{{Uuid: t1}}}},
+				Notes:        []testNote{{Uuid: n1}},
+			}
+			second := &testParent{
+				Uuid:   p2,
+				Labels: []testLabel{{Uuid: l4}},
+			}
 
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+			mock.ExpectExec(upsert(db, "test_parent", 2)).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
+			// Labels and PrimaryLabel share the stream of their table, so they are
+			// upserted together, but in no particular order, as each relation is
+			// streamed concurrently. The nil PrimaryLabel of the second parent is
+			// skipped.
+			labels := oneOf{l1, l2, l3, l4}
+			mock.ExpectExec(upsert(db, "test_label", 4)).WithArgs(labels, labels, labels, labels).WillReturnResult(sqlmock.NewResult(0, 4))
+			mock.ExpectExec(upsert(db, "test_child", 1)).WithArgs(c1).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(upsert(db, "test_toy", 1)).WithArgs(t1).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectExec(upsert(db, "test_note", 1)).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
 
-	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{first, second}), upserted.onSuccess); err != nil {
-		t.Fatal(err)
-	}
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
 
-	want := entityIds(first, second)
-	got := entityIds(upserted.all()...)
-	if !slices.Equal(got, want) {
-		t.Errorf("callback: got %v, want %v", got, want)
+			if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{first, second}), upserted.onSuccess); err != nil {
+				t.Fatal(err)
+			}
+
+			want := entityIds(first, second)
+			got := entityIds(upserted.all()...)
+			if !slices.Equal(got, want) {
+				t.Errorf("callback: got %v, want %v", got, want)
+			}
+		})
 	}
 }
 
 func TestUpsertStreamedCascadingWithNilCallback(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	l1 := uuid.New()
+			db, mock := newTestDB(t, driver)
 
-	mock.ExpectExec(upsert("test_label", 1)).WithArgs(l1).WillReturnResult(sqlmock.NewResult(0, 1))
+			l1 := uuid.New()
+
+			mock.ExpectExec(upsert(db, "test_label", 1)).WithArgs(l1).WillReturnResult(sqlmock.NewResult(0, 1))
+
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
+
+			// Syncs without a callback pass nil, which icinga-go-library would call.
+			if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{&testLabel{Uuid: l1}}), nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestUpsertStreamedCascadingWithEmptyRelations(t *testing.T) {
+	t.Parallel()
+
+	db, mock := newTestDB(t, database.MySQL)
+	id := uuid.New()
+	parent := &testParent{Uuid: id}
+	mock.ExpectExec(upsert(db, "test_parent", 1)).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+	defer cancel()
 
-	// Syncs without a callback pass nil, which icinga-go-library would call.
-	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{&testLabel{Uuid: l1}}), nil); err != nil {
+	if err := db.UpsertStreamedCascading(ctx, utils.ChanFromSlice([]database.Entity{parent})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -115,80 +154,98 @@ func TestUpsertStreamedCascadingWithNilCallback(t *testing.T) {
 func TestDeleteStreamedCascadingWithoutRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
-	deleted := &collector[any]{}
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	n1, n2 := uuid.New(), uuid.New()
+			db, mock := newTestDB(t, driver)
+			deleted := &collector[any]{}
 
-	mock.ExpectExec(`DELETE FROM "test_note" WHERE "uuid" IN (?, ?)`).WithArgs(n1, n2).WillReturnResult(sqlmock.NewResult(0, 2))
+			n1, n2 := uuid.New(), uuid.New()
 
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+			mock.ExpectExec(db.Rebind(`DELETE FROM "test_note" WHERE "uuid" IN (?, ?)`)).WithArgs(n1, n2).WillReturnResult(sqlmock.NewResult(0, 2))
 
-	if err := db.DeleteStreamedCascading(ctx, &testNote{}, utils.ChanFromSlice([]any{n1, n2}), deleted.onSuccess); err != nil {
-		t.Fatal(err)
-	}
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
 
-	want := strs(n1, n2)
-	got := strs(deleted.all()...)
-	if !slices.Equal(got, want) {
-		t.Errorf("callback: got %v, want %v", got, want)
+			if err := db.DeleteStreamedCascading(ctx, &testNote{}, utils.ChanFromSlice([]any{n1, n2}), deleted.onSuccess); err != nil {
+				t.Fatal(err)
+			}
+
+			want := strs(n1, n2)
+			got := strs(deleted.all()...)
+			if !slices.Equal(got, want) {
+				t.Errorf("callback: got %v, want %v", got, want)
+			}
+		})
 	}
 }
 
 func TestDeleteStreamedCascadingWithRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
-	deleted := &collector[any]{}
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	p1, p2 := uuid.New(), uuid.New()
-	c1, c2, c3 := uuid.New(), uuid.New(), uuid.New()
+			db, mock := newTestDB(t, driver)
+			deleted := &collector[any]{}
 
-	mock.ExpectExec(`DELETE FROM "test_parent" WHERE "uuid" IN (?, ?)`).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
-	// Labels and PrimaryLabel are both deleted by their foreign key.
-	for range 2 {
-		mock.ExpectExec(`DELETE FROM "test_label" WHERE "parent_uuid" IN (?, ?)`).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
-	}
-	// Children have relations of their own, so their ids are looked up to
-	// delete them and their toys by these ids. The ids are binary, as they are
-	// scanned into types.UUID.
-	mock.ExpectQuery(`SELECT "uuid" FROM "test_child" WHERE "parent_uuid" IN (?, ?)`).
-		WithArgs(p1, p2).
-		WillReturnRows(sqlmock.NewRows([]string{"uuid"}).AddRow(c1[:]).AddRow(c2[:]).AddRow(c3[:]))
-	mock.ExpectExec(`DELETE FROM "test_child" WHERE "uuid" IN (?, ?, ?)`).WithArgs(c1[:], c2[:], c3[:]).WillReturnResult(sqlmock.NewResult(0, 3))
-	mock.ExpectExec(`DELETE FROM "test_toy" WHERE "child_uuid" IN (?, ?, ?)`).WithArgs(c1[:], c2[:], c3[:]).WillReturnResult(sqlmock.NewResult(0, 3))
-	// Notes are not deleted, as their relation is WithoutCascadeDelete.
+			p1, p2 := uuid.New(), uuid.New()
+			c1, c2, c3 := uuid.New(), uuid.New(), uuid.New()
 
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+			mock.ExpectExec(db.Rebind(`DELETE FROM "test_parent" WHERE "uuid" IN (?, ?)`)).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
+			// Labels and PrimaryLabel are both deleted by their foreign key.
+			for range 2 {
+				mock.ExpectExec(db.Rebind(`DELETE FROM "test_label" WHERE "parent_uuid" IN (?, ?)`)).WithArgs(p1, p2).WillReturnResult(sqlmock.NewResult(0, 2))
+			}
+			// Children have relations of their own, so their ids are looked up to
+			// delete them and their toys by these ids. The ids are binary, as they are
+			// scanned into types.UUID.
+			mock.ExpectQuery(db.Rebind(`SELECT "uuid" FROM "test_child" WHERE "parent_uuid" IN (?, ?)`)).
+				WithArgs(p1, p2).
+				WillReturnRows(sqlmock.NewRows([]string{"uuid"}).AddRow(c1[:]).AddRow(c2[:]).AddRow(c3[:]))
+			mock.ExpectExec(db.Rebind(`DELETE FROM "test_child" WHERE "uuid" IN (?, ?, ?)`)).WithArgs(c1[:], c2[:], c3[:]).WillReturnResult(sqlmock.NewResult(0, 3))
+			mock.ExpectExec(db.Rebind(`DELETE FROM "test_toy" WHERE "child_uuid" IN (?, ?, ?)`)).WithArgs(c1[:], c2[:], c3[:]).WillReturnResult(sqlmock.NewResult(0, 3))
+			// Notes are not deleted, as their relation is WithoutCascadeDelete.
 
-	if err := db.DeleteStreamedCascading(ctx, &testParent{}, utils.ChanFromSlice([]any{p1, p2}), deleted.onSuccess); err != nil {
-		t.Fatal(err)
-	}
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
 
-	want := strs(p1, p2)
-	got := strs(deleted.all()...)
-	if !slices.Equal(got, want) {
-		t.Errorf("callback: got %v, want %v", got, want)
+			if err := db.DeleteStreamedCascading(ctx, &testParent{}, utils.ChanFromSlice([]any{p1, p2}), deleted.onSuccess); err != nil {
+				t.Fatal(err)
+			}
+
+			want := strs(p1, p2)
+			got := strs(deleted.all()...)
+			if !slices.Equal(got, want) {
+				t.Errorf("callback: got %v, want %v", got, want)
+			}
+		})
 	}
 }
 
 func TestDeleteStreamedCascadingWithNilCallback(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	for name, driver := range drivers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	n1 := uuid.New()
+			db, mock := newTestDB(t, driver)
 
-	mock.ExpectExec(`DELETE FROM "test_note" WHERE "uuid" IN (?)`).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
+			n1 := uuid.New()
 
-	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
-	t.Cleanup(cancel)
+			mock.ExpectExec(db.Rebind(`DELETE FROM "test_note" WHERE "uuid" IN (?)`)).WithArgs(n1).WillReturnResult(sqlmock.NewResult(0, 1))
 
-	// Syncs without a callback pass nil, which icinga-go-library would call.
-	if err := db.DeleteStreamedCascading(ctx, &testNote{}, utils.ChanFromSlice([]any{n1}), nil); err != nil {
-		t.Fatal(err)
+			ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
+			t.Cleanup(cancel)
+
+			// Syncs without a callback pass nil, which icinga-go-library would call.
+			if err := db.DeleteStreamedCascading(ctx, &testNote{}, utils.ChanFromSlice([]any{n1}), nil); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -258,13 +315,18 @@ type testToy struct {
 	testRow
 }
 
-// newTestDB returns a MySQL DB backed by sqlmock. As the cascades execute
-// their statements concurrently, sqlmock expects them in any order. The test
-// fails if not all expected statements were executed by its end.
-func newTestDB(t *testing.T) (*DB, sqlmock.Sqlmock) {
+// newTestDB returns a DB of the given driver backed by sqlmock. As the cascades
+// execute their statements concurrently, sqlmock expects them in any order. The
+// test fails if not all expected statements were executed by its end.
+func newTestDB(t *testing.T, driver string) (*DB, sqlmock.Sqlmock) {
 	t.Helper()
 
-	cfg := &database.Config{}
+	dbType := "mysql"
+	if driver == database.PostgreSQL {
+		dbType = "pgsql"
+	}
+
+	cfg := &database.Config{Type: dbType}
 
 	err := defaults.Set(cfg)
 	if err != nil {
@@ -293,7 +355,7 @@ func newTestDB(t *testing.T) (*DB, sqlmock.Sqlmock) {
 	// NewFromConfig does not connect yet, so its connection pool can simply be
 	// replaced. The mapper of icinga-go-library is kept, as it maps field names
 	// to the same columns as the statements built from them.
-	mocked := sqlx.NewDb(conn, database.MySQL)
+	mocked := sqlx.NewDb(conn, driver)
 	mocked.Mapper = db.Mapper
 	_ = db.Close()
 	db.DB.DB = mocked
@@ -302,18 +364,25 @@ func newTestDB(t *testing.T) (*DB, sqlmock.Sqlmock) {
 }
 
 // upsert returns the statement that UpsertStreamed of icinga-go-library
-// executes on MySQL to upsert rows of the test entities into table.
-func upsert(table string, rows int) string {
+// executes on MySQL/PostgreSQL to upsert rows of the test entities into table.
+func upsert(db *DB, table string, rows int) string {
 	values := strings.TrimSuffix(strings.Repeat("(?),", rows), ",")
 
-	return fmt.Sprintf(`INSERT INTO %q ("uuid") VALUES %s ON DUPLICATE KEY UPDATE "uuid" = VALUES("uuid")`, table, values)
+	switch db.DriverName() {
+	case database.PostgreSQL:
+		return fmt.Sprintf(`INSERT INTO %[1]q ("uuid") VALUES %[2]s ON CONFLICT ON CONSTRAINT pk_%[1]s DO UPDATE SET "uuid" = EXCLUDED."uuid"`, table, db.Rebind(values))
+	case database.MySQL:
+		return fmt.Sprintf(`INSERT INTO %q ("uuid") VALUES %s ON DUPLICATE KEY UPDATE "uuid" = VALUES("uuid")`, table, values)
+	default:
+		panic(fmt.Sprintf("unsupported database driver %q", db.DriverName()))
+	}
 }
 
 // oneOf matches an argument that is one of the ids, for rows whose arguments
 // are bound in no particular order.
 type oneOf []uuid.UUID
 
-func (ids oneOf) Match(v driver.Value) bool {
+func (ids oneOf) Match(v sqldriver.Value) bool {
 	return slices.ContainsFunc(ids, func(id uuid.UUID) bool {
 		return v == id.String()
 	})

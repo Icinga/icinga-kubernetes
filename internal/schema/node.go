@@ -77,7 +77,7 @@ func NewNode() Resource {
 	return &Node{}
 }
 
-func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	n.ObtainMeta(k8s, clusterUuid)
 
 	node := k8s.(*kcorev1.Node)
@@ -97,16 +97,16 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	n.MemoryCapacity = node.Status.Capacity.Memory().MilliValue()
 	n.MemoryAllocatable = node.Status.Allocatable.Memory().MilliValue()
 	n.PodCapacity = node.Status.Allocatable.Pods().Value()
-	n.MachineId = node.Status.NodeInfo.MachineID
-	n.SystemUUID = node.Status.NodeInfo.SystemUUID
-	n.BootId = node.Status.NodeInfo.BootID
-	n.KernelVersion = node.Status.NodeInfo.KernelVersion
-	n.OsImage = node.Status.NodeInfo.OSImage
-	n.OperatingSystem = node.Status.NodeInfo.OperatingSystem
-	n.Architecture = node.Status.NodeInfo.Architecture
-	n.ContainerRuntimeVersion = node.Status.NodeInfo.ContainerRuntimeVersion
-	n.KubeletVersion = node.Status.NodeInfo.KubeletVersion
-	n.KubeProxyVersion = node.Status.NodeInfo.KubeProxyVersion //nolint:staticcheck // deprecated
+	n.MachineId = formatText(node.Status.NodeInfo.MachineID)
+	n.SystemUUID = formatText(node.Status.NodeInfo.SystemUUID)
+	n.BootId = formatText(node.Status.NodeInfo.BootID)
+	n.KernelVersion = formatText(node.Status.NodeInfo.KernelVersion)
+	n.OsImage = formatText(node.Status.NodeInfo.OSImage)
+	n.OperatingSystem = formatText(node.Status.NodeInfo.OperatingSystem)
+	n.Architecture = formatText(node.Status.NodeInfo.Architecture)
+	n.ContainerRuntimeVersion = formatText(node.Status.NodeInfo.ContainerRuntimeVersion)
+	n.KubeletVersion = formatText(node.Status.NodeInfo.KubeletVersion)
+	n.KubeProxyVersion = formatText(node.Status.NodeInfo.KubeProxyVersion) //nolint:staticcheck // deprecated
 
 	var roles []string
 	for labelName, labelValue := range node.Labels {
@@ -121,16 +121,17 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	n.Roles = strings.Join(roles, ", ")
 
 	n.IcingaState, n.IcingaStateReason = n.getIcingaState(node)
+	n.IcingaStateReason = formatText(n.IcingaStateReason)
 
 	for _, condition := range node.Status.Conditions {
 		n.Conditions = append(n.Conditions, NodeCondition{
 			NodeUuid:       n.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastHeartbeat:  types.UnixMilli(condition.LastHeartbeatTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -144,7 +145,7 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		n.Volumes = append(n.Volumes, NodeVolume{
 			NodeUuid:   n.Uuid,
 			Name:       volume.Name,
-			DevicePath: volume.DevicePath,
+			DevicePath: formatText(volume.DevicePath),
 			Mounted:    types.MakeBool(mounted),
 		})
 	}
@@ -167,7 +168,7 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: n.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 }

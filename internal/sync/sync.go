@@ -167,9 +167,10 @@ func (s *Sync) vanished(entities []kmetav1.Object) ([]any, error) {
 }
 
 func (s *Sync) sync(ctx context.Context, c *Controller, synced map[string]types.UUID, with *Features) error {
+	formatText := schema.DisplayTextFormatter(s.db.DriverName())
 	sink := NewSink(func(i *Item) database.Entity {
 		entity := s.factory()
-		entity.Obtain(*i.Item, cluster.ClusterUuidFromContext(ctx))
+		entity.Obtain(*i.Item, cluster.ClusterUuidFromContext(ctx), formatText)
 
 		return entity
 	}, func(k any) any {

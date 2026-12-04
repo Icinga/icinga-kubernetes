@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/icinga/icinga-go-library/database"
-	"github.com/icinga/icinga-go-library/strcase"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	kcorev1 "k8s.io/api/core/v1"
@@ -91,7 +90,7 @@ func NewService() Resource {
 	return &Service{}
 }
 
-func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	s.ObtainMeta(k8s, clusterUuid)
 
 	service := k8s.(*kcorev1.Service)
@@ -100,11 +99,11 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		s.Conditions = append(s.Conditions, ServiceCondition{
 			ServiceUuid:        s.Uuid,
 			Type:               condition.Type,
-			Status:             strcase.Snake(string(condition.Status)),
+			Status:             strings.ToLower(string(condition.Status)),
 			ObservedGeneration: condition.ObservedGeneration,
 			LastTransition:     types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:             condition.Reason,
-			Message:            condition.Message,
+			Reason:             formatText(condition.Reason),
+			Message:            formatText(condition.Message),
 		})
 	}
 
@@ -124,7 +123,7 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: s.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

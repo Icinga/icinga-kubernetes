@@ -45,7 +45,7 @@ func NewPersistentVolume() Resource {
 	return &PersistentVolume{}
 }
 
-func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	p.ObtainMeta(k8s, clusterUuid)
 
 	persistentVolume := k8s.(*kcorev1.PersistentVolume)
@@ -55,8 +55,8 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	p.ReclaimPolicy = string(persistentVolume.Spec.PersistentVolumeReclaimPolicy)
 	p.StorageClass = types.MakeString(persistentVolume.Spec.StorageClassName, types.TransformEmptyStringToNull)
 	p.Phase = string(persistentVolume.Status.Phase)
-	p.Reason = types.MakeString(persistentVolume.Status.Reason, types.TransformEmptyStringToNull)
-	p.Message = types.MakeString(persistentVolume.Status.Message, types.TransformEmptyStringToNull)
+	p.Reason = types.MakeString(formatText(persistentVolume.Status.Reason), types.TransformEmptyStringToNull)
+	p.Message = types.MakeString(formatText(persistentVolume.Status.Message), types.TransformEmptyStringToNull)
 	var volumeMode string
 	if persistentVolume.Spec.VolumeMode != nil {
 		volumeMode = string(*persistentVolume.Spec.VolumeMode)
@@ -74,8 +74,8 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	if persistentVolume.Spec.ClaimRef != nil {
 		p.Claim = &PersistentVolumeClaimRef{
 			PersistentVolumeUuid: p.Uuid,
-			Kind:                 persistentVolume.Spec.ClaimRef.Kind,
-			Name:                 persistentVolume.Spec.ClaimRef.Name,
+			Kind:                 formatText(persistentVolume.Spec.ClaimRef.Kind),
+			Name:                 formatText(persistentVolume.Spec.ClaimRef.Name),
 			Uid:                  persistentVolume.Spec.ClaimRef.UID,
 		}
 	}
@@ -96,7 +96,7 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

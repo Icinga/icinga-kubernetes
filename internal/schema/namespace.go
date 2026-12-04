@@ -37,7 +37,7 @@ func NewNamespace() Resource {
 	return &Namespace{}
 }
 
-func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	n.ObtainMeta(k8s, clusterUuid)
 
 	namespace := k8s.(*kcorev1.Namespace)
@@ -48,10 +48,10 @@ func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		n.Conditions = append(n.Conditions, NamespaceCondition{
 			NamespaceUuid:  n.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -71,7 +71,7 @@ func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: n.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

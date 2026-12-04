@@ -176,5 +176,34 @@ ALTER TABLE stateful_set
     ADD COLUMN deleted bigint unsigned NULL DEFAULT NULL,
     ADD INDEX idx_stateful_set_deleted (cluster_uuid, deleted) COMMENT 'Filter for purging soft-deleted stateful sets';
 
+-- Unify all icinga_state columns to the same set and order of values that job and pod already
+-- use, so that they match the single icinga_state enum type of the PostgreSQL schema.
+ALTER TABLE container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE init_container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE sidecar_container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE cron_job
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE daemon_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE deployment
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE node
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE replica_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE stateful_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);

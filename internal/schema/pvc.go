@@ -67,7 +67,7 @@ func NewPvc() Resource {
 	return &Pvc{}
 }
 
-func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	p.ObtainMeta(k8s, clusterUuid)
 
 	pvc := k8s.(*kcorev1.PersistentVolumeClaim)
@@ -97,11 +97,11 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Conditions = append(p.Conditions, PvcCondition{
 			PvcUuid:        p.Uuid,
 			Type:           strcase.Snake(string(condition.Type)),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -121,7 +121,7 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

@@ -184,7 +184,11 @@ func main() {
 		logger.Errorw("Cannot update cluster", logging.Error(err))
 	}
 
-	if _, err := db.ExecContext(ctx, `DELETE FROM "kubernetes_instance" WHERE "cluster_uuid" = ?`, clusterInstance.Uuid); err != nil {
+	if _, err := db.ExecContext(
+		ctx,
+		db.Rebind(`DELETE FROM "kubernetes_instance" WHERE "cluster_uuid" = ?`),
+		clusterInstance.Uuid,
+	); err != nil {
 		logger.Fatalw("Cannot delete instance", logging.Error(err))
 	}
 	// ,omitempty

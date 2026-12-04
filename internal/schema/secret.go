@@ -21,12 +21,12 @@ func NewSecret() Resource {
 	return &Secret{}
 }
 
-func (s *Secret) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (s *Secret) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	s.ObtainMeta(k8s, clusterUuid)
 
 	secret := k8s.(*kcorev1.Secret)
 
-	s.Type = string(secret.Type)
+	s.Type = formatText(string(secret.Type))
 
 	var immutable bool
 	if secret.Immutable != nil {
@@ -50,7 +50,7 @@ func (s *Secret) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: s.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 }

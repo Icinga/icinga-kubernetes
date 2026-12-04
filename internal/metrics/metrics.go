@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"regexp"
 	"strconv"
@@ -331,42 +330,26 @@ func (pms *PromMetricSync) podQueries() []PromQuery {
 
 // promMetricClusterUpsertStmt returns database upsert statement to upsert cluster metrics
 func (pms *PromMetricSync) promMetricClusterUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_cluster_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"cluster_uuid", "timestamp", "category", "name", "value"`,
-		`:cluster_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
+	upsertStmt, _ := pms.db.BuildUpsertStmt(&schema.PrometheusClusterMetric{})
+	return upsertStmt
 }
 
 // promMetricNodeUpsertStmt returns database upsert statement to upsert node metrics
 func (pms *PromMetricSync) promMetricNodeUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_node_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"node_uuid", "timestamp", "category", "name", "value"`,
-		`:node_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
+	upsertStmt, _ := pms.db.BuildUpsertStmt(&schema.PrometheusNodeMetric{})
+	return upsertStmt
 }
 
 // promMetricPodUpsertStmt returns database upsert statement to upsert pod metrics
 func (pms *PromMetricSync) promMetricPodUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_pod_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"pod_uuid", "timestamp", "category", "name", "value"`,
-		`:pod_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
+	upsertStmt, _ := pms.db.BuildUpsertStmt(&schema.PrometheusPodMetric{})
+	return upsertStmt
 }
 
 // promMetricContainerUpsertStmt returns database upsert statement to upsert container metrics
 func (pms *PromMetricSync) promMetricContainerUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_container_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"container_uuid", "timestamp", "category", "name", "value"`,
-		`:container_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
+	upsertStmt, _ := pms.db.BuildUpsertStmt(&schema.PrometheusContainerMetric{})
+	return upsertStmt
 }
 
 func (pms *PromMetricSync) run(

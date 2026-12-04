@@ -74,7 +74,7 @@ func NewJob() Resource {
 	return &Job{}
 }
 
-func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
+func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID, formatText func(string) string) {
 	j.ObtainMeta(k8s, clusterUuid)
 
 	job := k8s.(*kbatchv1.Job)
@@ -127,16 +127,17 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	j.Succeeded = job.Status.Succeeded
 	j.Failed = job.Status.Failed
 	j.IcingaState, j.IcingaStateReason = j.getIcingaState(job)
+	j.IcingaStateReason = formatText(j.IcingaStateReason)
 
 	for _, condition := range job.Status.Conditions {
 		j.Conditions = append(j.Conditions, JobCondition{
 			JobUuid:        j.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         strings.ToLower(string(condition.Status)),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         formatText(condition.Reason),
+			Message:        formatText(condition.Message),
 		})
 	}
 
@@ -156,7 +157,7 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: j.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 
@@ -171,8 +172,8 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		j.Owners = append(j.Owners, JobOwner{
 			JobUuid:            j.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               formatText(strcase.Snake(ownerReference.Kind)),
+			Name:               formatText(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
