@@ -63,8 +63,8 @@ func (c *PrometheusConfig) Validate() error {
 // must be pointers so that an option that is not set locally can be told apart
 // from false when syncing the configuration to the database.
 type tlsConfig struct {
-	Enable   *bool  `yaml:"tls" env:"TLS"`
 	Insecure *bool  `yaml:"insecure" env:"INSECURE"`
+	Enable   *bool  `yaml:"tls" env:"TLS"`
 	Cert     string `yaml:"cert" env:"CERT"`
 	Key      string `yaml:"key" env:"KEY,unset"`
 	Ca       string `yaml:"ca" env:"CA"`

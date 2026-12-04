@@ -32,6 +32,34 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 			)
 		}
 
+		if config.TlsOptions.Enable != nil {
+			toDb = append(
+				toDb,
+				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusTls, Value: strconv.FormatBool(*config.TlsOptions.Enable), Locked: types.MakeBool(true)},
+			)
+
+			if *config.TlsOptions.Enable {
+				if config.TlsOptions.Ca != "" {
+					toDb = append(
+						toDb,
+						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusCa, Value: config.TlsOptions.Ca, Locked: types.MakeBool(true)},
+					)
+				}
+				if config.TlsOptions.Cert != "" {
+					toDb = append(
+						toDb,
+						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusCert, Value: config.TlsOptions.Cert, Locked: types.MakeBool(true)},
+					)
+				}
+				if config.TlsOptions.Key != "" {
+					toDb = append(
+						toDb,
+						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusKey, Value: config.TlsOptions.Key, Locked: types.MakeBool(true)},
+					)
+				}
+			}
+		}
+
 		if config.Username != "" {
 			toDb = append(
 				toDb,
@@ -115,6 +143,18 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 						return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
 					}
 					config.TlsOptions.Insecure = &b
+				case schema.ConfigKeyPrometheusTls:
+					b, err := strconv.ParseBool(r.Value)
+					if err != nil {
+						return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+					}
+					config.TlsOptions.Enable = &b
+				case schema.ConfigKeyPrometheusCa:
+					config.TlsOptions.Ca = r.Value
+				case schema.ConfigKeyPrometheusCert:
+					config.TlsOptions.Cert = r.Value
+				case schema.ConfigKeyPrometheusKey:
+					config.TlsOptions.Key = r.Value
 				case schema.ConfigKeyPrometheusUsername:
 					config.Username = r.Value
 				case schema.ConfigKeyPrometheusPassword:
@@ -131,6 +171,14 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 			return rows.Err()
 		}); err != nil {
 			return errors.Wrap(err, "cannot retrieve Prometheus config")
+		}
+
+		if err := config.Validate(); err != nil {
+			return errors.Wrap(err, "Prometheus config is invalid")
+		}
+
+		if _, err := config.TlsOptions.MakeConfig(""); err != nil {
+			return errors.Wrap(err, "Prometheus TLS config is invalid")
 		}
 	}
 
