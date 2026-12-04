@@ -92,8 +92,9 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 				return errors.Wrap(err, "cannot delete Prometheus config")
 			}
 
+			query := db.BuildSelectStmt(&schema.Config{}, &schema.Config{}) + ` WHERE "cluster_uuid" = ? AND "key" LIKE ?`
 			//nolint:sqlclosecheck // False positive, does not detect deferred close: https://github.com/ryanrolds/sqlclosecheck/issues/43
-			rows, err := tx.QueryxContext(ctx, db.BuildSelectStmt(&schema.Config{}, &schema.Config{}))
+			rows, err := tx.QueryxContext(ctx, db.Rebind(query), clusterUuid, `prometheus.%`)
 			if err != nil {
 				return errors.Wrap(err, "cannot fetch Prometheus config from DB")
 			}
@@ -123,7 +124,7 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 				}
 			}
 
-			return nil
+			return rows.Err()
 		}); err != nil {
 			return errors.Wrap(err, "cannot retrieve Prometheus config")
 		}
