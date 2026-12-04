@@ -56,6 +56,20 @@ Defined in the `rate_limit` section of the configuration file.
 | qps    | **Optional.** Sustained number of requests per second. Must not be `0`. A negative value disables the rate limit. Defaults to `5`.                             |
 | burst  | **Optional.** How many requests may be sent at once before being throttled to `qps`. Must be greater than `0`. Ignored if `qps` is negative. Defaults to `10`. |
 
+## Container Logs Configuration
+
+Synchronization of the logs of all started containers, which are shown in
+[Icinga for Kubernetes Web](https://icinga.com/docs/icinga-kubernetes-web).
+Defined in the `container_logs` section of the configuration file.
+
+Container logs are kept for one hour only: logs are stored in chunks of up to
+one minute, and each chunk is deleted one hour after its last line. The
+retention is not configurable and also applies if synchronization is disabled.
+
+| Option | Description                                                                                               |
+|--------|-----------------------------------------------------------------------------------------------------------|
+| enable | **Optional.** Whether to synchronize container logs. Can be set to `true` or `false`. Defaults to `true`. |
+
 ## Icinga Notifications Configuration
 
 Connection configuration for the [Icinga Notifications API](https://icinga.com/docs/icinga-notifications/latest/doc/20-HTTP-API/#http-api).
@@ -140,6 +154,12 @@ The configurations set by environment variables override the ones set by YAML.
 |------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | RATE_LIMIT_QPS   | **Optional.** Sustained number of requests per second. Must not be `0`. A negative value disables the rate limit. Defaults to `5`.                             |
 | RATE_LIMIT_BURST | **Optional.** How many requests may be sent at once before being throttled to `qps`. Must be greater than `0`. Ignored if `qps` is negative. Defaults to `10`. |
+
+## Container Logs Configuration
+
+| Env                   | Description                                                                                                                                                                  |
+|-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| CONTAINER_LOGS_ENABLE | **Optional.** Whether to synchronize container logs. Can be set to `true` or `false`. Defaults to `true`. See [Container Logs Configuration](#container-logs-configuration). |
 
 ## Icinga Notifications Configuration <a id="icinga-notifications-env-vars"></a>
 
