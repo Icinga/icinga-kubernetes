@@ -106,6 +106,7 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 			return errors.Wrap(err, "transaction failed")
 		}
 	} else {
+		tmpConfig := *config
 		if err := db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
 			if _, err := tx.ExecContext(
 				ctx,
@@ -136,31 +137,49 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 
 				switch r.Key {
 				case schema.ConfigKeyPrometheusUrl:
-					config.Url = r.Value
+					if tmpConfig.Url == "" {
+						tmpConfig.Url = r.Value
+					}
 				case schema.ConfigKeyPrometheusInsecure:
-					b, err := strconv.ParseBool(r.Value)
-					if err != nil {
-						return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+					if tmpConfig.TlsOptions.Insecure == nil {
+						b, err := strconv.ParseBool(r.Value)
+						if err != nil {
+							return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+						}
+						tmpConfig.TlsOptions.Insecure = &b
 					}
-					config.TlsOptions.Insecure = &b
 				case schema.ConfigKeyPrometheusTls:
-					b, err := strconv.ParseBool(r.Value)
-					if err != nil {
-						return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+					if tmpConfig.TlsOptions.Enable == nil {
+						b, err := strconv.ParseBool(r.Value)
+						if err != nil {
+							return errors.Wrapf(err, "cannot parse Prometheus config %q from DB", r.Key)
+						}
+						tmpConfig.TlsOptions.Enable = &b
 					}
-					config.TlsOptions.Enable = &b
 				case schema.ConfigKeyPrometheusCa:
-					config.TlsOptions.Ca = r.Value
+					if tmpConfig.TlsOptions.Ca == "" {
+						tmpConfig.TlsOptions.Ca = r.Value
+					}
 				case schema.ConfigKeyPrometheusCert:
-					config.TlsOptions.Cert = r.Value
+					if tmpConfig.TlsOptions.Cert == "" {
+						tmpConfig.TlsOptions.Cert = r.Value
+					}
 				case schema.ConfigKeyPrometheusKey:
-					config.TlsOptions.Key = r.Value
+					if tmpConfig.TlsOptions.Key == "" {
+						tmpConfig.TlsOptions.Key = r.Value
+					}
 				case schema.ConfigKeyPrometheusUsername:
-					config.Username = r.Value
+					if tmpConfig.Username == "" {
+						tmpConfig.Username = r.Value
+					}
 				case schema.ConfigKeyPrometheusPassword:
-					config.Password = r.Value
+					if tmpConfig.Password == "" {
+						tmpConfig.Password = r.Value
+					}
 				case schema.ConfigKeyPrometheusToken:
-					config.Token = r.Value
+					if tmpConfig.Token == "" {
+						tmpConfig.Token = r.Value
+					}
 				case schema.ConfigKeyPrometheusTokenFile:
 					// The token file is only honored from the local configuration. Taken from
 					// the database, it would let Icinga Web send any file the daemon can read,
@@ -173,13 +192,15 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 			return errors.Wrap(err, "cannot retrieve Prometheus config")
 		}
 
-		if err := config.Validate(); err != nil {
+		if err := tmpConfig.Validate(); err != nil {
 			return errors.Wrap(err, "Prometheus config is invalid")
 		}
 
-		if _, err := config.TlsOptions.MakeConfig(""); err != nil {
+		if _, err := tmpConfig.TlsOptions.MakeConfig(""); err != nil {
 			return errors.Wrap(err, "Prometheus TLS config is invalid")
 		}
+
+		*config = tmpConfig
 	}
 
 	return nil
