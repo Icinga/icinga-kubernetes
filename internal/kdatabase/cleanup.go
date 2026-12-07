@@ -28,20 +28,28 @@ type DefaultCleaner struct {
 	// PK lists the columns of the table's primary key.
 	PK     []string
 	Column string
+	// ClusterUuid, if valid, restricts the cleanup to the rows of that cluster
+	// and requires a cluster_uuid column in the table.
+	ClusterUuid types.UUID
 }
 
 // buildStmt assembles the cleanup statement for the specified database driver
 // with the given limit.
 func (c *DefaultCleaner) buildStmt(driverName string, limit uint64) string {
+	where := fmt.Sprintf(`%q < :time`, c.Column)
+	if c.ClusterUuid.Valid {
+		where += ` AND "cluster_uuid" = :cluster_uuid`
+	}
+
 	switch driverName {
 	case database.MySQL:
-		return fmt.Sprintf(`DELETE FROM %q WHERE %q < :time LIMIT %d`, c.Table, c.Column, limit)
+		return fmt.Sprintf(`DELETE FROM %q WHERE %s LIMIT %d`, c.Table, where, limit)
 	case database.PostgreSQL:
 		return fmt.Sprintf(
-			`DELETE FROM %[2]q WHERE (%[1]s) IN (SELECT %[1]s FROM %[2]q WHERE %[3]q < :time LIMIT %[4]d)`,
+			`DELETE FROM %[2]q WHERE (%[1]s) IN (SELECT %[1]s FROM %[2]q WHERE %[3]s LIMIT %[4]d)`,
 			fmt.Sprintf(`"%s"`, strings.Join(c.PK, `", "`)),
 			c.Table,
-			c.Column,
+			where,
 			limit,
 		)
 	default:
@@ -67,7 +75,8 @@ func (c *DefaultCleaner) cleanup(ctx context.Context, db *DB, retention time.Dur
 			ctx,
 			func(ctx context.Context) error {
 				rs, err := db.NamedExecContext(ctx, query, cleanupWhere{
-					Time: types.UnixMilli(olderThan),
+					Time:        types.UnixMilli(olderThan),
+					ClusterUuid: c.ClusterUuid,
 				})
 				if err != nil {
 					return database.CantPerformQuery(err, query)
@@ -145,7 +154,8 @@ func (c *CascadeCleaner) cleanup(ctx context.Context, db *DB, retention time.Dur
 }
 
 type cleanupWhere struct {
-	Time types.UnixMilli
+	Time        types.UnixMilli
+	ClusterUuid types.UUID
 }
 
 // Cleanup deletes rows older than a given time in batches of limited size.

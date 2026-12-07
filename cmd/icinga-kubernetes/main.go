@@ -518,17 +518,19 @@ func main() {
 
 	g.Go(func() error {
 		return cleanup.PeriodicCleanup(ctx, &kdatabase.DefaultCleaner{
-			Table:  "event",
-			PK:     []string{"uuid"},
-			Column: "created",
+			Table:       "event",
+			PK:          []string{"uuid"},
+			Column:      "created",
+			ClusterUuid: cluster.ClusterUuidFromContext(ctx),
 		})
 	})
 
 	g.Go(func() error {
 		return cleanup.PeriodicCleanup(ctx, &kdatabase.DefaultCleaner{
-			Table:  "prometheus_cluster_metric",
-			PK:     []string{"cluster_uuid", "timestamp", "category", "name"},
-			Column: "timestamp",
+			Table:       "prometheus_cluster_metric",
+			PK:          []string{"cluster_uuid", "timestamp", "category", "name"},
+			Column:      "timestamp",
+			ClusterUuid: cluster.ClusterUuidFromContext(ctx),
 		})
 	})
 
