@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"strconv"
@@ -158,15 +159,24 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 					}
 				case schema.ConfigKeyPrometheusCa:
 					if tmpConfig.TlsOptions.Ca == "" {
-						tmpConfig.TlsOptions.Ca = r.Value
+						tmpConfig.TlsOptions.Ca, err = pemFromDb(r.Key, r.Value)
+						if err != nil {
+							return err
+						}
 					}
 				case schema.ConfigKeyPrometheusCert:
 					if tmpConfig.TlsOptions.Cert == "" {
-						tmpConfig.TlsOptions.Cert = r.Value
+						tmpConfig.TlsOptions.Cert, err = pemFromDb(r.Key, r.Value)
+						if err != nil {
+							return err
+						}
 					}
 				case schema.ConfigKeyPrometheusKey:
 					if tmpConfig.TlsOptions.Key == "" {
-						tmpConfig.TlsOptions.Key = r.Value
+						tmpConfig.TlsOptions.Key, err = pemFromDb(r.Key, r.Value)
+						if err != nil {
+							return err
+						}
 					}
 				case schema.ConfigKeyPrometheusUsername:
 					if tmpConfig.Username == "" {
@@ -254,4 +264,15 @@ func AutoDetectPrometheus(ctx context.Context, clientset *kubernetes.Clientset, 
 	config.Url = "http://" + net.JoinHostPort(ip, strconv.FormatInt(int64(port), 10))
 
 	return nil
+}
+
+// pemFromDb returns value if it is PEM content. Paths are only honored from
+// the local configuration. Taken from the database, a path would let Icinga
+// Web make the daemon read any file it can access.
+func pemFromDb(key schema.ConfigKey, value string) (string, error) {
+	if block, _ := pem.Decode([]byte(value)); block == nil {
+		return "", errors.Errorf("Prometheus config %q from DB must be PEM-encoded", key)
+	}
+
+	return value, nil
 }
