@@ -540,9 +540,9 @@ func SyncContainers(
 
 				meta := &containerFingerprint{PodUuid: podUuid.(types.UUID)}
 				if _, ok := deletedPodIds[meta.PodUuid.String()]; ok {
-					// The controller deletes a pod once for each of its events
-					// still queued after the pod is gone, so the same pod ID may
-					// arrive here more than once.
+					// The controller deletes a pod again if it is gone once its
+					// upsert has been written, so the same pod ID may arrive
+					// here twice.
 					break
 				}
 				deletedPodIds[meta.PodUuid.String()] = time.Now()
