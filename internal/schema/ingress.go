@@ -203,9 +203,9 @@ func (i *Ingress) Relations() []kdatabase.Relation {
 
 	return []kdatabase.Relation{
 		kdatabase.HasMany(i.IngressTls, fk, kdatabase.WithReplaceOnUpsert()),
-		kdatabase.HasMany(i.IngressBackendService, fk),
-		kdatabase.HasMany(i.IngressBackendResource, fk),
-		kdatabase.HasMany(i.IngressRule, fk),
+		kdatabase.HasMany(i.IngressBackendService, fk, kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(i.IngressBackendResource, fk, kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(i.IngressRule, fk, kdatabase.WithReplaceOnUpsert()),
 		kdatabase.HasMany(i.Labels, kdatabase.WithForeignKey("resource_uuid"), kdatabase.WithReplaceOnUpsert()),
 		kdatabase.HasMany(i.Annotations, kdatabase.WithForeignKey("resource_uuid"), kdatabase.WithReplaceOnUpsert()),
 
