@@ -77,6 +77,18 @@ ALTER TABLE init_container
 ALTER TABLE sidecar_container
     ADD INDEX idx_sidecar_container_pod_uuid (pod_uuid) COMMENT 'Filter for sidecar containers of a pod';
 
+ALTER TABLE endpoint
+    ADD INDEX idx_endpoint_endpoint_slice_uuid (endpoint_slice_uuid) COMMENT 'Filter for endpoints of an endpoint slice';
+
+ALTER TABLE ingress_rule
+    ADD INDEX idx_ingress_rule_ingress_uuid (ingress_uuid) COMMENT 'Filter for rules of an ingress';
+
+ALTER TABLE ingress_backend_service
+    ADD INDEX idx_ingress_backend_service_ingress_uuid (ingress_uuid) COMMENT 'Filter for service backends of an ingress';
+
+ALTER TABLE ingress_backend_resource
+    ADD INDEX idx_ingress_backend_resource_ingress_uuid (ingress_uuid) COMMENT 'Filter for resource backends of an ingress';
+
 ALTER TABLE config
     MODIFY COLUMN `key` enum(
         'notifications.url',

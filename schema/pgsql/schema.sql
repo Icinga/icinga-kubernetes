@@ -346,6 +346,9 @@ CREATE TABLE endpoint (
   CONSTRAINT pk_endpoint PRIMARY KEY (uuid)
 );
 
+CREATE INDEX idx_endpoint_endpoint_slice_uuid ON endpoint (endpoint_slice_uuid);
+COMMENT ON INDEX idx_endpoint_endpoint_slice_uuid IS 'Filter for endpoints of an endpoint slice';
+
 CREATE TABLE endpoint_slice (
   uuid bytea16 NOT NULL,
   cluster_uuid bytea16 NOT NULL,
@@ -434,6 +437,9 @@ CREATE TABLE ingress_backend_resource (
   CONSTRAINT pk_ingress_backend_resource PRIMARY KEY (resource_uuid, ingress_uuid)
 );
 
+CREATE INDEX idx_ingress_backend_resource_ingress_uuid ON ingress_backend_resource (ingress_uuid);
+COMMENT ON INDEX idx_ingress_backend_resource_ingress_uuid IS 'Filter for resource backends of an ingress';
+
 CREATE TABLE ingress_backend_service (
   service_uuid bytea16 NOT NULL,
   ingress_uuid bytea16 NOT NULL,
@@ -444,6 +450,9 @@ CREATE TABLE ingress_backend_service (
 
   CONSTRAINT pk_ingress_backend_service PRIMARY KEY (service_uuid, ingress_uuid)
 );
+
+CREATE INDEX idx_ingress_backend_service_ingress_uuid ON ingress_backend_service (ingress_uuid);
+COMMENT ON INDEX idx_ingress_backend_service_ingress_uuid IS 'Filter for service backends of an ingress';
 
 CREATE TYPE ingress_rule_path_type AS ENUM ('Exact', 'Prefix', 'ImplementationSpecific');
 
@@ -457,6 +466,9 @@ CREATE TABLE ingress_rule (
 
   CONSTRAINT pk_ingress_rule PRIMARY KEY (uuid)
 );
+
+CREATE INDEX idx_ingress_rule_ingress_uuid ON ingress_rule (ingress_uuid);
+COMMENT ON INDEX idx_ingress_rule_ingress_uuid IS 'Filter for rules of an ingress';
 
 CREATE TABLE ingress_tls (
   ingress_uuid bytea16 NOT NULL,
