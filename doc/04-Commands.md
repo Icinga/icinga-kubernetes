@@ -24,7 +24,8 @@ database.
 
 * For a package installation, stop and remove the service instance as described
   in [Configuring multiple Instances](02-Installation.md#configuring-multiple-instances-of-icinga-for-kubernetes-for-multi-cluster-support).
-* For a Helm installation, uninstall the release.
+* For a deployment within Kubernetes using the [sample configuration](../icinga-kubernetes.example.yml),
+  delete its pod: `kubectl delete pod icinga-for-kubernetes -n icinga`.
 
 ### Finding the Cluster UUID
 
