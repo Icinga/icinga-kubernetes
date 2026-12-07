@@ -79,6 +79,19 @@ these metrics into state evaluation and alerting. To enable this feature you hav
 to [configure a Prometheus server URL](03-Configuration.md#prometheus-configuration)
 that collects metrics from your Kubernetes cluster.
 
+### Notifications
+
+Icinga for Kubernetes integrates with
+[Icinga Notifications](https://icinga.com/docs/icinga-notifications)
+to alert on problems. It sends the state changes of nodes, pods, deployments,
+replica sets, stateful sets and daemon sets as events, so an incident is opened
+when a resource becomes unhealthy and closed once it recovers, or within an hour
+after it is deleted.
+If an Icinga Web 2 URL is configured, each event links to the resource in
+Icinga for Kubernetes Web. To enable this feature, set up the source in
+Icinga for Kubernetes Web or
+[configure the Icinga Notifications API URL](03-Configuration.md#icinga-notifications-configuration).
+
 ## Installation
 
 To install Icinga for Kubernetes see [Installation](02-Installation.md).
