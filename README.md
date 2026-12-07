@@ -44,7 +44,7 @@ This data is stored in a database to reduce pressure on the Kubernetes API and
 to enable powerful filtering through a relational model.
 
 Currently, Icinga for Kubernetes utilizes all available information from the Kubernetes API to
-determine the state of resources and clusters. In future versions, we plan to integrate metrics.
+determine the state of resources and clusters.
 
 We welcome your ideas on what should be included in the baseline.
 Do not hesitate to share your key metrics, important thresholds,
