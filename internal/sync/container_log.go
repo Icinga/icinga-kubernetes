@@ -589,7 +589,8 @@ func stopContainerLogSync(containerUuid types.UUID) {
 // started and has none yet, and stops its sync if it hasn't started. Once the
 // container has terminated, its sync reads the remaining logs and then exits.
 func scheduleContainerLogSync(
-	ctx context.Context, g *errgroup.Group, db *kdatabase.DB, clientset *kubernetes.Clientset, logger *logging.Logger,
+	ctx context.Context, g *errgroup.Group, db *kdatabase.DB,
+	clientset *kubernetes.Clientset, logger *logging.Logger,
 	pod *schema.Pod, container schema.ContainerCommon,
 ) {
 	// Once the container has terminated, its sync reads the remaining logs and
