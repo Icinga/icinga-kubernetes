@@ -85,14 +85,12 @@ type containerLogSync struct {
 // set, the container's logs are synced. prev is the sync of the previous
 // container instance, if any.
 func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) error {
-	completed := false
 	defer func() {
 		containerLogSyncsMu.Lock()
 		defer containerLogSyncsMu.Unlock()
 
 		// A finished sync is kept, so that its terminated container isn't
 		// synced again.
-		cls.finished = completed && !cls.stopped
 		if !cls.finished && containerLogSyncs[cls.chunk.ContainerUuid] == cls {
 			delete(containerLogSyncs, cls.chunk.ContainerUuid)
 		}
@@ -173,9 +171,18 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 		}
 
 		if final {
-			completed = true
+			// The container may have run again since final was read, in which
+			// case the stream may have followed its new instance and the sync
+			// continues. Decided under the lock, so that
+			// scheduleContainerLogSync either clears final in time or sees the
+			// sync finished and starts a new one.
+			containerLogSyncsMu.Lock()
+			cls.finished = !cls.stopped && cls.final.Load()
+			containerLogSyncsMu.Unlock()
 
-			return nil
+			if cls.finished {
+				return nil
+			}
 		}
 
 		select {
@@ -605,13 +612,15 @@ func scheduleContainerLogSync(
 	// until it has exited, and a finished sync is only kept until its container
 	// runs again.
 	syncRunning := exists && !s.stopped && (terminated || !s.finished)
+	if syncRunning {
+		// A container that runs again after it terminated has more logs to
+		// sync. Set under the lock, so that run either sees the change before
+		// it finishes or has already finished, see run.
+		s.final.Store(terminated)
+	}
 	containerLogSyncsMu.Unlock()
 
 	if syncRunning {
-		if terminated {
-			s.final.Store(true)
-		}
-
 		return
 	}
 
