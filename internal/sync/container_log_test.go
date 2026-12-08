@@ -506,6 +506,21 @@ func TestScheduleContainerLogSync(t *testing.T) {
 	}
 }
 
+// TestScheduleContainerLogSyncRunsAgain checks that a container that runs again
+// before its sync has exited after it terminated keeps the sync running.
+func TestScheduleContainerLogSyncRunsAgain(t *testing.T) {
+	container := schema.ContainerCommon{Uuid: types.UUID{UUID: [16]byte{1}}, Name: "app"}
+	container.State = types.MakeString("Running")
+	cls, _ := newTestLogSync(t, container.Uuid, false)
+	cls.final.Store(true)
+
+	scheduleContainerLogSync(context.Background(), &errgroup.Group{}, nil, nil, nopLogger, &schema.Pod{}, container)
+
+	if cls.final.Load() {
+		t.Error("final is still set")
+	}
+}
+
 // TestScheduleContainerLogSyncRestart checks that a running container gets a
 // new sync once its previous sync has finished, and that the new sync removes
 // itself once it has exited without finishing.
