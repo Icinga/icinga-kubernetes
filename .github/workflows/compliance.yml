@@ -11,3 +11,7 @@ permissions:
 jobs:
   compliance:
     uses: Icinga/github-actions/.github/workflows/go-license.yml@main
+    with:
+      # go-sqlmock is BSD-3-Clause, but its license text deviates from the
+      # template too far for go-licenses to classify it.
+      ignore: github.com/DATA-DOG/go-sqlmock
