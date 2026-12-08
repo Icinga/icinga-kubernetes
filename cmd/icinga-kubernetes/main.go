@@ -299,7 +299,7 @@ func main() {
 	})
 
 	if err := daemon.SyncPrometheusConfig(ctx, db.DB, &cfg.Prometheus, clusterInstance.Uuid); err != nil {
-		logger.Errorw("Cannot sync prometheus config", logging.Error(err))
+		logger.Fatalw("Cannot sync prometheus config", logging.Error(err))
 	}
 
 	if cfg.Prometheus.Url == "" {
