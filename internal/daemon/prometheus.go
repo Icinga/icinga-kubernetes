@@ -20,6 +20,17 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+// SyncPrometheusConfig syncs the Prometheus configuration of the cluster with
+// the config table that Icinga for Kubernetes Web reads and writes.
+//
+// The locally set options replace the locked rows of the cluster, so that Web
+// shows them as read-only. Options not set locally are then taken from the
+// unlocked rows that Web stores. token_file is never taken from the database,
+// and ca, cert and key only as PEM content, not as file paths.
+//
+// config is updated only if the merged configuration is valid and its TLS
+// options can be loaded. Otherwise, config is left unchanged, but the locked
+// rows are already written.
 func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.PrometheusConfig, clusterUuid types.UUID) error {
 	var toDb []schema.Config
 
