@@ -65,16 +65,11 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 		}
 
 		if err := db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
-			if _, err := tx.ExecContext(
-				ctx,
-				fmt.Sprintf(
-					`DELETE FROM %q WHERE "cluster_uuid" = ? AND "key" LIKE ? AND "locked" = ?`,
-					database.TableName(&schema.Config{}),
-				),
-				clusterUuid,
-				`prometheus.%`,
-				types.MakeBool(true),
-			); err != nil {
+			delStmt := fmt.Sprintf(
+				`DELETE FROM %q WHERE "cluster_uuid" = ? AND "key" LIKE ? AND "locked" = ?`,
+				database.TableName(&schema.Config{}),
+			)
+			if _, err := tx.ExecContext(ctx, delStmt, clusterUuid, `prometheus.%`, types.MakeBool(true)); err != nil {
 				return errors.Wrap(err, "cannot delete Prometheus config")
 			}
 
@@ -90,16 +85,11 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 	} else {
 		tmpConfig := *config
 		if err := db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
-			if _, err := tx.ExecContext(
-				ctx,
-				fmt.Sprintf(
-					`DELETE FROM %q WHERE "cluster_uuid" = ? AND "key" LIKE ? AND "locked" = ?`,
-					database.TableName(&schema.Config{}),
-				),
-				clusterUuid,
-				`prometheus.%`,
-				types.MakeBool(true),
-			); err != nil {
+			delStmt := fmt.Sprintf(
+				`DELETE FROM %q WHERE "cluster_uuid" = ? AND "key" LIKE ? AND "locked" = ?`,
+				database.TableName(&schema.Config{}),
+			)
+			if _, err := tx.ExecContext(ctx, delStmt, clusterUuid, `prometheus.%`, types.MakeBool(true)); err != nil {
 				return errors.Wrap(err, "cannot delete Prometheus config")
 			}
 
