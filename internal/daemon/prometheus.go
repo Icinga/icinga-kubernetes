@@ -21,42 +21,29 @@ import (
 )
 
 func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.PrometheusConfig, clusterUuid types.UUID) error {
+	locked := func(key schema.ConfigKey, value string) schema.Config {
+		return schema.Config{ClusterUuid: clusterUuid, Key: key, Value: value, Locked: types.MakeBool(true)}
+	}
+
 	if config.Url != "" {
-		toDb := []schema.Config{
-			{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusUrl, Value: config.Url, Locked: types.MakeBool(true)},
-		}
+		toDb := []schema.Config{locked(schema.ConfigKeyPrometheusUrl, config.Url)}
 
 		if config.TlsOptions.Insecure != nil {
-			toDb = append(
-				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusInsecure, Value: strconv.FormatBool(*config.TlsOptions.Insecure), Locked: types.MakeBool(true)},
-			)
+			toDb = append(toDb, locked(schema.ConfigKeyPrometheusInsecure, strconv.FormatBool(*config.TlsOptions.Insecure)))
 		}
 
 		if config.TlsOptions.Enable != nil {
-			toDb = append(
-				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusTls, Value: strconv.FormatBool(*config.TlsOptions.Enable), Locked: types.MakeBool(true)},
-			)
+			toDb = append(toDb, locked(schema.ConfigKeyPrometheusTls, strconv.FormatBool(*config.TlsOptions.Enable)))
 
 			if *config.TlsOptions.Enable {
 				if config.TlsOptions.Ca != "" {
-					toDb = append(
-						toDb,
-						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusCa, Value: config.TlsOptions.Ca, Locked: types.MakeBool(true)},
-					)
+					toDb = append(toDb, locked(schema.ConfigKeyPrometheusCa, config.TlsOptions.Ca))
 				}
 				if config.TlsOptions.Cert != "" {
-					toDb = append(
-						toDb,
-						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusCert, Value: config.TlsOptions.Cert, Locked: types.MakeBool(true)},
-					)
+					toDb = append(toDb, locked(schema.ConfigKeyPrometheusCert, config.TlsOptions.Cert))
 				}
 				if config.TlsOptions.Key != "" {
-					toDb = append(
-						toDb,
-						schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusKey, Value: config.TlsOptions.Key, Locked: types.MakeBool(true)},
-					)
+					toDb = append(toDb, locked(schema.ConfigKeyPrometheusKey, config.TlsOptions.Key))
 				}
 			}
 		}
@@ -64,23 +51,17 @@ func SyncPrometheusConfig(ctx context.Context, db *database.DB, config *metrics.
 		if config.Username != "" {
 			toDb = append(
 				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusUsername, Value: config.Username, Locked: types.MakeBool(true)},
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusPassword, Value: config.Password, Locked: types.MakeBool(true)},
+				locked(schema.ConfigKeyPrometheusUsername, config.Username),
+				locked(schema.ConfigKeyPrometheusPassword, config.Password),
 			)
 		}
 
 		if config.Token != "" {
-			toDb = append(
-				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusToken, Value: config.Token, Locked: types.MakeBool(true)},
-			)
+			toDb = append(toDb, locked(schema.ConfigKeyPrometheusToken, config.Token))
 		}
 
 		if config.TokenFile != "" {
-			toDb = append(
-				toDb,
-				schema.Config{ClusterUuid: clusterUuid, Key: schema.ConfigKeyPrometheusTokenFile, Value: config.TokenFile, Locked: types.MakeBool(true)},
-			)
+			toDb = append(toDb, locked(schema.ConfigKeyPrometheusTokenFile, config.TokenFile))
 		}
 
 		if err := db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
