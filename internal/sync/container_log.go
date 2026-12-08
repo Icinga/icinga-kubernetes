@@ -593,8 +593,6 @@ func scheduleContainerLogSync(
 	clientset *kubernetes.Clientset, logger *logging.Logger,
 	pod *schema.Pod, container schema.ContainerCommon,
 ) {
-	// Once the container has terminated, its sync reads the remaining logs and
-	// then exits.
 	terminated := container.State.String == "Terminated"
 	// A terminated container still has logs to sync. The Started flag of the
 	// container status is not used, as it turns false once the container
