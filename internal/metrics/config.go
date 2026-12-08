@@ -21,9 +21,6 @@ type PrometheusConfig struct {
 // Validate checks constraints in the supplied Prometheus configuration and
 // returns an error if they are violated.
 func (c *PrometheusConfig) Validate() error {
-	// Values loaded later from the database or by auto-detection never clear
-	// local ones, so conflicting local authentication options stay conflicting
-	// even without a local URL.
 	if c.Username != "" && (c.Token != "" || c.TokenFile != "") {
 		return errors.New("username/password and token authentication are mutually exclusive")
 	}
@@ -36,22 +33,20 @@ func (c *PrometheusConfig) Validate() error {
 		return errors.New("token must not be blank")
 	}
 
-	if c.Url != "" {
-		tlsOn := c.TlsOptions.Enable != nil && *c.TlsOptions.Enable
-		if !tlsOn && (c.TlsOptions.Ca != "" || c.TlsOptions.Cert != "" || c.TlsOptions.Key != "") {
-			return errors.New("ca, cert and key require tls to be enabled")
-		}
-		if tlsOn && !strings.HasPrefix(strings.ToLower(c.Url), "https://") {
-			return errors.New("tls requires an https:// url")
-		}
+	tlsOn := c.TlsOptions.Enable != nil && *c.TlsOptions.Enable
+	if !tlsOn && (c.TlsOptions.Ca != "" || c.TlsOptions.Cert != "" || c.TlsOptions.Key != "") {
+		return errors.New("ca, cert and key require tls to be enabled")
+	}
+	if tlsOn && c.Url != "" && !strings.HasPrefix(strings.ToLower(c.Url), "https://") {
+		return errors.New("tls requires an https:// url")
+	}
 
-		if (c.TlsOptions.Cert == "") != (c.TlsOptions.Key == "") {
-			return errors.New("both cert and key must be provided")
-		}
+	if (c.TlsOptions.Cert == "") != (c.TlsOptions.Key == "") {
+		return errors.New("both cert and key must be provided")
+	}
 
-		if (c.Username == "") != (c.Password == "") {
-			return errors.New("both username and password must be provided")
-		}
+	if (c.Username == "") != (c.Password == "") {
+		return errors.New("both username and password must be provided")
 	}
 
 	return nil
