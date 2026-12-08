@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/types"
@@ -316,4 +317,120 @@ func TestControllerDeleteReplaced(t *testing.T) {
 	if err := <-errs; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// runEntity is the schema.Resource of the tests of Run(). Unlike keyEntity,
+// its only column is uuid, so that its upsert statement is short and its
+// arguments are values that sqlmock accepts.
+type runEntity struct {
+	kmetav1.ObjectMeta `db:"-"`
+	kdatabase.EntityStub
+	Uuid types.UUID
+}
+
+func (e *runEntity) ID() database.ID { return e.Uuid }
+
+func (e *runEntity) Obtain(k8s kmetav1.Object, _ types.UUID) {
+	e.Uuid = schema.EnsureUUID(k8s.GetUID())
+}
+
+// TestControllerRunCanceled checks that Run() returns context.Canceled once
+// its context is canceled, whatever its group members are doing by then.
+func TestControllerRunCanceled(t *testing.T) {
+	run := func(t *testing.T, ctx context.Context, c *Controller, features ...Feature) <-chan error {
+		t.Helper()
+
+		errs := make(chan error, 1)
+		go func() { errs <- c.Run(ctx, features...) }()
+
+		return errs
+	}
+
+	wait := func(t *testing.T, errs <-chan error) {
+		t.Helper()
+
+		select {
+		case err := <-errs:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Run() = %v, want context.Canceled", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("timed out waiting for Run() to return")
+		}
+	}
+
+	newController := func(t *testing.T, objects ...runtime.Object) (*Controller, sqlmock.Sqlmock) {
+		t.Helper()
+
+		db, mock := kdatabase.NewTestDB(t)
+		informer := informers.NewSharedInformerFactory(fake.NewClientset(objects...), 0).Core().V1().Pods().Informer()
+
+		return NewController(db, Informers{informer}, logging.NewLogger(zap.NewNop().Sugar(), time.Second), func() schema.Resource {
+			return &runEntity{}
+		}), mock
+	}
+
+	t.Run("Idle", func(t *testing.T) {
+		c, _ := newController(t)
+
+		ctx, cancel := context.WithCancel(cluster.NewClusterUuidContext(t.Context(), types.UUID{}))
+		defer cancel()
+
+		errs := run(t, ctx, c, WithNoWarmup(), WithNoDelete())
+
+		// With WithNoDelete(), Run() drains deletes in the group member it
+		// starts last, after the caches have synced. Once a send succeeds,
+		// every group member is running and waits for work.
+		select {
+		case c.deletes <- types.UUID{}:
+		case err := <-errs:
+			t.Fatalf("Run() returned early: %v", err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("timed out waiting for Run() to start its group members")
+		}
+
+		cancel()
+		wait(t, errs)
+	})
+
+	t.Run("UpsertInFlight", func(t *testing.T) {
+		pod := &kcorev1.Pod{
+			Namespace: "default",
+			Name:      "pod",
+			UID:       "9f1c6a4e-0e0a-4e2b-9a5f-000000000001",
+		}
+
+		c, mock := newController(t, pod)
+
+		mock.ExpectExec(`INSERT INTO "run_entity" ("uuid") VALUES (?) ON DUPLICATE KEY UPDATE "uuid" = VALUES("uuid")`).
+			WithArgs(schema.EnsureUUID(pod.UID)).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		ctx, cancel := context.WithCancel(cluster.NewClusterUuidContext(t.Context(), types.UUID{}))
+		defer cancel()
+
+		// The upsert stays in flight until ctx is done: sqlmock would report
+		// the cancellation of a delayed statement with an error of its own
+		// rather than ctx.Err(), so it is the callback that blocks instead.
+		upserting := make(chan struct{})
+		onUpsert := func(ctx context.Context, _ []database.Entity) error {
+			close(upserting)
+			<-ctx.Done()
+
+			return ctx.Err()
+		}
+
+		errs := run(t, ctx, c, WithNoWarmup(), WithNoDelete(), WithOnUpsert(onUpsert))
+
+		select {
+		case <-upserting:
+		case err := <-errs:
+			t.Fatalf("Run() returned early: %v", err)
+		case <-time.After(30 * time.Second):
+			t.Fatal("timed out waiting for the upsert")
+		}
+
+		cancel()
+		wait(t, errs)
+	})
 }
