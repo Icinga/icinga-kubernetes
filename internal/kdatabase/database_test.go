@@ -11,13 +11,9 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/creasty/defaults"
 	"github.com/google/uuid"
 	"github.com/icinga/icinga-go-library/database"
-	"github.com/icinga/icinga-go-library/logging"
 	"github.com/icinga/icinga-go-library/utils"
-	"github.com/jmoiron/sqlx"
-	"go.uber.org/zap"
 )
 
 const testTimeout = time.Second * 10
@@ -25,7 +21,7 @@ const testTimeout = time.Second * 10
 func TestUpsertStreamedCascadingWithoutRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 	upserted := &collector[database.Entity]{}
 
 	l1, l2 := uuid.New(), uuid.New()
@@ -50,7 +46,7 @@ func TestUpsertStreamedCascadingWithoutRelations(t *testing.T) {
 func TestUpsertStreamedCascadingWithRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 	upserted := &collector[database.Entity]{}
 
 	p1, p2 := uuid.New(), uuid.New()
@@ -97,7 +93,7 @@ func TestUpsertStreamedCascadingWithRelations(t *testing.T) {
 func TestUpsertStreamedCascadingWithNilCallback(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 
 	l1 := uuid.New()
 
@@ -115,7 +111,7 @@ func TestUpsertStreamedCascadingWithNilCallback(t *testing.T) {
 func TestDeleteStreamedCascadingWithoutRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 	deleted := &collector[any]{}
 
 	n1, n2 := uuid.New(), uuid.New()
@@ -139,7 +135,7 @@ func TestDeleteStreamedCascadingWithoutRelations(t *testing.T) {
 func TestDeleteStreamedCascadingWithRelations(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 	deleted := &collector[any]{}
 
 	p1, p2 := uuid.New(), uuid.New()
@@ -177,7 +173,7 @@ func TestDeleteStreamedCascadingWithRelations(t *testing.T) {
 func TestDeleteStreamedCascadingWithNilCallback(t *testing.T) {
 	t.Parallel()
 
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 
 	n1 := uuid.New()
 
@@ -256,49 +252,6 @@ type testNote struct {
 
 type testToy struct {
 	testRow
-}
-
-// newTestDB returns a MySQL DB backed by sqlmock. As the cascades execute
-// their statements concurrently, sqlmock expects them in any order. The test
-// fails if not all expected statements were executed by its end.
-func newTestDB(t *testing.T) (*DB, sqlmock.Sqlmock) {
-	t.Helper()
-
-	cfg := &database.Config{}
-
-	err := defaults.Set(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	db, err := NewFromConfig(cfg, logging.NewLogger(zap.NewNop().Sugar(), time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mock.MatchExpectationsInOrder(false)
-
-	t.Cleanup(func() {
-		if err := mock.ExpectationsWereMet(); err != nil {
-			t.Error(err)
-		}
-
-		_ = conn.Close()
-	})
-
-	// NewFromConfig does not connect yet, so its connection pool can simply be
-	// replaced. The mapper of icinga-go-library is kept, as it maps field names
-	// to the same columns as the statements built from them.
-	mocked := sqlx.NewDb(conn, database.MySQL)
-	mocked.Mapper = db.Mapper
-	_ = db.Close()
-	db.DB.DB = mocked
-
-	return db, mock
 }
 
 // upsert returns the statement that UpsertStreamed of icinga-go-library
