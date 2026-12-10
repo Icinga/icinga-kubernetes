@@ -50,7 +50,7 @@ type NodeCondition struct {
 	kdatabase.EntityStub
 	NodeUuid       types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastHeartbeat  types.UnixMilli
 	LastTransition types.UnixMilli
 	Reason         string
@@ -126,7 +126,7 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		n.Conditions = append(n.Conditions, NodeCondition{
 			NodeUuid:       n.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastHeartbeat:  types.UnixMilli(condition.LastHeartbeatTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,

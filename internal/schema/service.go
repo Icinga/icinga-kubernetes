@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/icinga/icinga-go-library/database"
-	"github.com/icinga/icinga-go-library/strcase"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	kcorev1 "k8s.io/api/core/v1"
@@ -66,7 +65,7 @@ type ServiceCondition struct {
 	kdatabase.EntityStub
 	ServiceUuid        types.UUID
 	Type               string
-	Status             string
+	Status             ConditionStatus
 	ObservedGeneration int64
 	LastTransition     types.UnixMilli
 	Reason             string
@@ -100,7 +99,7 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		s.Conditions = append(s.Conditions, ServiceCondition{
 			ServiceUuid:        s.Uuid,
 			Type:               condition.Type,
-			Status:             strcase.Snake(string(condition.Status)),
+			Status:             ConditionStatus(condition.Status),
 			ObservedGeneration: condition.ObservedGeneration,
 			LastTransition:     types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:             condition.Reason,

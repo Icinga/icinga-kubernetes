@@ -60,7 +60,7 @@ type PodCondition struct {
 	kdatabase.EntityStub
 	PodUuid        types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastProbe      types.UnixMilli
 	LastTransition types.UnixMilli
 	Reason         string
@@ -141,7 +141,7 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Conditions = append(p.Conditions, PodCondition{
 			PodUuid:        p.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,

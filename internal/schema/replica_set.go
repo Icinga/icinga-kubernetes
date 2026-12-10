@@ -36,7 +36,7 @@ type ReplicaSetCondition struct {
 	kdatabase.EntityStub
 	ReplicaSetUuid types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastTransition types.UnixMilli
 	Reason         string
 	Message        string
@@ -88,7 +88,7 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		r.Conditions = append(r.Conditions, ReplicaSetCondition{
 			ReplicaSetUuid: r.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
 			Message:        condition.Message,
@@ -170,7 +170,7 @@ func (r *ReplicaSet) MarshalEvent() *event.Event {
 // and replica counts. The conditions have to be collected before calling it.
 func (r *ReplicaSet) getIcingaState() (IcingaState, string) {
 	for _, condition := range r.Conditions {
-		if condition.Type == string(kappsv1.ReplicaSetReplicaFailure) && condition.Status == string(kcorev1.ConditionTrue) {
+		if condition.Type == string(kappsv1.ReplicaSetReplicaFailure) && condition.Status == ConditionStatus(kcorev1.ConditionTrue) {
 			reason := fmt.Sprintf("ReplicaSet %s/%s has a failure condition: %s.", r.Namespace, r.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
 
 			return Critical, reason

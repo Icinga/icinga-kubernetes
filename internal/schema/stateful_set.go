@@ -42,7 +42,7 @@ type StatefulSetCondition struct {
 	kdatabase.EntityStub
 	StatefulSetUuid types.UUID
 	Type            string
-	Status          string
+	Status          ConditionStatus
 	LastTransition  types.UnixMilli
 	Reason          string
 	Message         string
@@ -114,7 +114,7 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		s.Conditions = append(s.Conditions, StatefulSetCondition{
 			StatefulSetUuid: s.Uuid,
 			Type:            string(condition.Type),
-			Status:          string(condition.Status),
+			Status:          ConditionStatus(condition.Status),
 			LastTransition:  types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:          condition.Reason,
 			Message:         condition.Message,

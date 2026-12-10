@@ -38,7 +38,7 @@ type DaemonSetCondition struct {
 	kdatabase.EntityStub
 	DaemonSetUuid  types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastTransition types.UnixMilli
 	Reason         string
 	Message        string
@@ -90,7 +90,7 @@ func (d *DaemonSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Conditions = append(d.Conditions, DaemonSetCondition{
 			DaemonSetUuid:  d.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
 			Message:        condition.Message,

@@ -133,7 +133,7 @@ func (e *EndpointSlice) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		}
 		e.EndpointTargetRefs = append(e.EndpointTargetRefs, EndpointTargetRef{
 			EndpointSliceUuid: e.Uuid,
-			Kind:              types.MakeString(targetRef.Kind, types.TransformEmptyStringToNull),
+			Kind:              types.MakeString(strings.ToLower(targetRef.Kind), types.TransformEmptyStringToNull),
 			Namespace:         targetRef.Namespace,
 			Name:              targetRef.Name,
 			Uid:               targetRef.UID,

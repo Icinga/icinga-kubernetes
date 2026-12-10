@@ -40,7 +40,7 @@ type DeploymentCondition struct {
 	kdatabase.EntityStub
 	DeploymentUuid types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastUpdate     types.UnixMilli
 	LastTransition types.UnixMilli
 	Reason         string
@@ -97,7 +97,7 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Conditions = append(d.Conditions, DeploymentCondition{
 			DeploymentUuid: d.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastUpdate:     types.UnixMilli(condition.LastUpdateTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
@@ -180,12 +180,12 @@ func (d *Deployment) MarshalEvent() *event.Event {
 // and replica counts. The conditions have to be collected before calling it.
 func (d *Deployment) getIcingaState() (IcingaState, string) {
 	for _, condition := range d.Conditions {
-		if condition.Type == string(kappsv1.DeploymentAvailable) && condition.Status != string(kcorev1.ConditionTrue) {
+		if condition.Type == string(kappsv1.DeploymentAvailable) && condition.Status != ConditionStatus(kcorev1.ConditionTrue) {
 			reason := fmt.Sprintf("Deployment %s/%s is not available: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
 
 			return Critical, reason
 		}
-		if condition.Type == string(kappsv1.DeploymentReplicaFailure) && condition.Status == string(kcorev1.ConditionTrue) {
+		if condition.Type == string(kappsv1.DeploymentReplicaFailure) && condition.Status == ConditionStatus(kcorev1.ConditionTrue) {
 			reason := fmt.Sprintf("Deployment %s/%s has replica failure: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
 
 			return Critical, reason

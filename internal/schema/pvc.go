@@ -52,7 +52,7 @@ type PvcCondition struct {
 	kdatabase.EntityStub
 	PvcUuid        types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastProbe      types.UnixMilli
 	LastTransition types.UnixMilli
 	Reason         string
@@ -97,7 +97,7 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Conditions = append(p.Conditions, PvcCondition{
 			PvcUuid:        p.Uuid,
 			Type:           strcase.Snake(string(condition.Type)),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
 			Reason:         condition.Reason,
