@@ -238,25 +238,57 @@ func (db *DB) DeleteStreamedCascading(
 // UpsertStreamedCascading upserts entities and, recursively, the entities of
 // their relations. All tables are upserted concurrently and in no particular
 // order, each with a statement built from its first entity, so a stream must
-// carry a single type.
+// carry a single type. Empty streams are skipped.
 //
 // onSuccess receives only the entities from entities.
 func (db *DB) UpsertStreamedCascading(
 	ctx context.Context, entities <-chan database.Entity, onSuccess ...database.OnSuccess[database.Entity],
 ) error {
-	first, forward, err := com.CopyFirst(ctx, entities)
-	if err != nil {
-		return errors.Wrap(err, "cannot copy first entity")
+	var first database.Entity
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case entity, ok := <-entities:
+		if !ok {
+			return ctx.Err()
+		}
+		first = entity
 	}
+
+	g, ctx := errgroup.WithContext(ctx)
+	forward := make(chan database.Entity, 1)
+	forward <- first
+	g.Go(func() error {
+		defer close(forward)
+
+		for {
+			select {
+			case entity, ok := <-entities:
+				if !ok {
+					return nil
+				}
+				select {
+				case forward <- entity:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	})
 
 	forwardOnSuccess := withoutNil(onSuccess)
 
 	relations, ok := first.(HasRelations)
 	if !ok {
-		return db.UpsertStreamed(ctx, forward, forwardOnSuccess...)
+		g.Go(func() error {
+			return db.UpsertStreamed(ctx, forward, forwardOnSuccess...)
+		})
+
+		return g.Wait()
 	}
 
-	g, ctx := errgroup.WithContext(ctx)
 	streams := make(map[string]chan database.Entity, len(relations.Relations()))
 	for _, rel := range relations.Relations() {
 		// Relations to the same table share its stream,
