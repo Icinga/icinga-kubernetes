@@ -183,6 +183,10 @@ func (r *ReplicaSet) getIcingaState() (IcingaState, string) {
 		reason := fmt.Sprintf("ReplicaSet %s/%s only has %d out of %d desired replicas available.", r.Namespace, r.Name, r.AvailableReplicas, r.DesiredReplicas)
 
 		return Warning, reason
+	case r.DesiredReplicas == 0:
+		reason := fmt.Sprintf("ReplicaSet %s/%s is scaled to zero.", r.Namespace, r.Name)
+
+		return Ok, reason
 	default:
 		reason := fmt.Sprintf("ReplicaSet %s/%s has all %d desired replicas available.", r.Namespace, r.Name, r.DesiredReplicas)
 
