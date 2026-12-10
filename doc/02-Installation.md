@@ -25,7 +25,7 @@ include the following:
 
 ### Setting up the Database
 
-A MySQL (≥8.0) or MariaDB (≥10.5) database is required to run Icinga for Kubernetes.
+A MySQL (≥8.0) or MariaDB (≥10.11) database is required to run Icinga for Kubernetes.
 Please follow the steps, which guide you through setting up the database and user,
 and importing the schema.
 
