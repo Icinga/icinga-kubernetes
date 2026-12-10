@@ -169,7 +169,7 @@ docker run --rm -v $ICINGA_KUBERNETES_CONFIG:/config.yml -v $KUBECONFIG:/.kube/c
 You can build and install `icinga-kubernetes` as follows:
 
 ```bash
-go install github.com/icinga/icinga-kubernetes@latest
+go install github.com/icinga/icinga-kubernetes/cmd/icinga-kubernetes@latest
 ```
 
 This should place the `icinga-kubernetes` binary in your configured `$GOBIN`
