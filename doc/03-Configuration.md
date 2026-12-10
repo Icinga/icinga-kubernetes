@@ -191,10 +191,11 @@ The same setting as an environment variable:
 ICINGA_FOR_KUBERNETES_LOGGING_OPTIONS="database:debug,prometheus:error"
 ```
 
-The component names are `config-maps`, `cron-jobs`, `daemon-sets`, `database`,
-`deployments`, `endpoints`, `events`, `ingresses`, `jobs`, `namespaces`,
-`nodes`, `notifications`, `persistent-volumes`, `pods`, `prometheus`, `pvcs`,
-`replica-sets`, `secrets`, `services` and `stateful-sets`.
+The component names are `cluster-removal`, `config-maps`, `containers`,
+`cron-jobs`, `daemon-sets`, `database`, `deployments`, `endpoints`, `events`,
+`ingresses`, `jobs`, `namespaces`, `nodes`, `notifications`,
+`persistent-volumes`, `pods`, `prometheus`, `pvcs`, `replica-sets`, `secrets`,
+`service-pods`, `services` and `stateful-sets`.
 
 ## Kubernetes Client Logging
 
