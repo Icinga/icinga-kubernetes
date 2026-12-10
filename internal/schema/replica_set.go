@@ -83,7 +83,6 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	r.FullyLabeledReplicas = replicaSet.Status.FullyLabeledReplicas
 	r.ReadyReplicas = replicaSet.Status.ReadyReplicas
 	r.AvailableReplicas = replicaSet.Status.AvailableReplicas
-	r.IcingaState, r.IcingaStateReason = r.getIcingaState()
 
 	for _, condition := range replicaSet.Status.Conditions {
 		r.Conditions = append(r.Conditions, ReplicaSetCondition{
@@ -95,6 +94,8 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Message:        condition.Message,
 		})
 	}
+
+	r.IcingaState, r.IcingaStateReason = r.getIcingaState()
 
 	for _, ownerReference := range replicaSet.OwnerReferences {
 		var blockOwnerDeletion, controller bool
@@ -165,10 +166,12 @@ func (r *ReplicaSet) MarshalEvent() *event.Event {
 	}
 }
 
+// getIcingaState derives the Icinga state and its reason from the ReplicaSet conditions
+// and replica counts. The conditions have to be collected before calling it.
 func (r *ReplicaSet) getIcingaState() (IcingaState, string) {
 	for _, condition := range r.Conditions {
 		if condition.Type == string(kappsv1.ReplicaSetReplicaFailure) && condition.Status == string(kcorev1.ConditionTrue) {
-			reason := fmt.Sprintf("ReplicaSet %s/%s has a failure condition: %s.", r.Namespace, r.Name, condition.Message)
+			reason := fmt.Sprintf("ReplicaSet %s/%s has a failure condition: %s.", r.Namespace, r.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
 
 			return Critical, reason
 		}
