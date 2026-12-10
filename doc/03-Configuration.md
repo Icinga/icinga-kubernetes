@@ -73,17 +73,17 @@ Which authentication options are required depends on the scheme of `url`:
   the operating system user, so `username`, `password` and `password_file` must
   not be set.
 
-| Option         | Description                                                                                                                                   |
-|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| url            | **Optional.** Icinga Notifications API URL, e.g. `http://localhost:5680` or `unix:///path/to/socket`. If not set, notifications are disabled. |
-| icingaweb2_url | **Optional.** Absolute base URL of Icinga Web 2, e.g. `https://example.com/icingaweb2`. Used to build the object URLs sent with each event.   |
-| username       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                           |
-| password       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `password_file`.  |
-| password_file  | **Optional.** Path to a file containing the password. Mutually exclusive with `password`.                                                     |
-| ca             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                        |
-| cert           | **Optional.** Path to a TLS client certificate for `https`. Requires `key`.                                                                   |
-| key            | **Optional.** Path to the TLS client private key for `https`. Requires `cert`.                                                                |
-| insecure       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                              |
+| Option         | Description                                                                                                                                                                                                                                                  |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| url            | **Optional.** Icinga Notifications API URL, e.g. `http://localhost:5680` or `unix:///path/to/socket`. If not set, it is taken from the database. If it is not set there either, notifications are disabled.                                                  |
+| icingaweb2_url | **Optional.** Absolute base URL of Icinga Web 2, e.g. `https://example.com/icingaweb2`. Used to build the object URLs sent with each event. If not set, it is taken from the database. If it is not set there either, events are sent without an object URL. |
+| username       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                                                                                                                          |
+| password       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `password_file`.                                                                                                                 |
+| password_file  | **Optional.** Path to a file containing the password. Mutually exclusive with `password`.                                                                                                                                                                    |
+| ca             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                                                                                                                       |
+| cert           | **Optional.** Path to a TLS client certificate for `https`. Requires `key`.                                                                                                                                                                                  |
+| key            | **Optional.** Path to the TLS client private key for `https`. Requires `cert`.                                                                                                                                                                               |
+| insecure       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                                                                                                                             |
 
 ## Prometheus Configuration
 
@@ -155,17 +155,17 @@ The configurations set by environment variables override the ones set by YAML.
 
 ## Icinga Notifications Configuration <a id="icinga-notifications-env-vars"></a>
 
-| Env                          | Description                                                                                                                                                 |
-|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| NOTIFICATIONS_URL            | **Optional.** Icinga Notifications API URL. If not set, notifications are disabled. See [Notifications Configuration](#icinga-notifications-configuration). |
-| NOTIFICATIONS_ICINGAWEB2_URL | **Optional.** Absolute base URL of Icinga Web 2. If not set, events are sent without an object URL.                                                         |
-| NOTIFICATIONS_USERNAME       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                         |
-| NOTIFICATIONS_PASSWORD       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `NOTIFICATIONS_PASSWORD_FILE`.  |
-| NOTIFICATIONS_PASSWORD_FILE  | **Optional.** Path to a file containing the password. Mutually exclusive with `NOTIFICATIONS_PASSWORD`.                                                     |
-| NOTIFICATIONS_CA             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                      |
-| NOTIFICATIONS_CERT           | **Optional.** Path to a TLS client certificate for `https`. Requires `NOTIFICATIONS_KEY`.                                                                   |
-| NOTIFICATIONS_KEY            | **Optional.** Path to the TLS client private key for `https`. Requires `NOTIFICATIONS_CERT`.                                                                |
-| NOTIFICATIONS_INSECURE       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                            |
+| Env                          | Description                                                                                                                                                                                                               |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| NOTIFICATIONS_URL            | **Optional.** Icinga Notifications API URL. If not set, it is taken from the database. If it is not set there either, notifications are disabled. See [Notifications Configuration](#icinga-notifications-configuration). |
+| NOTIFICATIONS_ICINGAWEB2_URL | **Optional.** Absolute base URL of Icinga Web 2. If not set, it is taken from the database. If it is not set there either, events are sent without an object URL.                                                         |
+| NOTIFICATIONS_USERNAME       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                                                                                       |
+| NOTIFICATIONS_PASSWORD       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `NOTIFICATIONS_PASSWORD_FILE`.                                                                |
+| NOTIFICATIONS_PASSWORD_FILE  | **Optional.** Path to a file containing the password. Mutually exclusive with `NOTIFICATIONS_PASSWORD`.                                                                                                                   |
+| NOTIFICATIONS_CA             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                                                                                    |
+| NOTIFICATIONS_CERT           | **Optional.** Path to a TLS client certificate for `https`. Requires `NOTIFICATIONS_KEY`.                                                                                                                                 |
+| NOTIFICATIONS_KEY            | **Optional.** Path to the TLS client private key for `https`. Requires `NOTIFICATIONS_CERT`.                                                                                                                              |
+| NOTIFICATIONS_INSECURE       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                                                                                          |
 
 ## Prometheus Configuration
 
