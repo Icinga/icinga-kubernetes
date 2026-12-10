@@ -159,7 +159,7 @@ runtime of your choice, e.g. Docker:
 ```bash
 export KUBECONFIG=$HOME/.kube/config
 export ICINGA_KUBERNETES_CONFIG=./config.yml
-docker run --rm -v $ICINGA_KUBERNETES_CONFIG:/config.yml -v $KUBECONFIG:/.kube/config icinga/icinga-kubernetes
+docker run --rm -v $ICINGA_KUBERNETES_CONFIG:/config.yml -v $KUBECONFIG:/.kube/config -e KUBECONFIG=/.kube/config icinga/icinga-kubernetes
 ```
 
 ### From Source
