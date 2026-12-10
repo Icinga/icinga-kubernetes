@@ -95,9 +95,17 @@ username or password is set, both must be set. Basic authentication and token
 authentication are mutually exclusive. If token authentication is used, only one
 of `token` or `token_file` may be set.
 
+If `url` is not set, the configuration stored in the database (e.g. set via
+Icinga for Kubernetes Web) is used, if any. Without a URL there either,
+Icinga for Kubernetes looks for a service labeled
+`app.kubernetes.io/name=prometheus` in the `monitoring` namespace. Running
+inside the cluster, it uses the first such service of type `ClusterIP`.
+Otherwise, it uses the first one of type `NodePort` on the host of the
+Kubernetes API server.
+
 | Option     | Description                                                                                                                                                                                                                                                                                             |
 |------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| url        | **Optional.** Prometheus server URL. If not set, metric synchronization is disabled.                                                                                                                                                                                                                    |
+| url        | **Optional.** Prometheus server URL. If not set, it is taken from the database or auto-detected. If neither yields one, metric synchronization is disabled.                                                                                                                                             |
 | insecure   | **Optional.** Skip the TLS/SSL certificate verification. Can be set to 'true' or 'false'. If not set, defaults to 'false'.                                                                                                                                                                              |
 | username   | **Optional.** Prometheus username.                                                                                                                                                                                                                                                                      |
 | password   | **Optional.** Prometheus password.                                                                                                                                                                                                                                                                      |
@@ -163,7 +171,7 @@ The configurations set by environment variables override the ones set by YAML.
 
 | Env                   | Description                                                                                                                                                                                                                                                                                             |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| PROMETHEUS_URL        | **Optional.** Prometheus server URL. If not set, metric synchronization is disabled.                                                                                                                                                                                                                    |
+| PROMETHEUS_URL        | **Optional.** Prometheus server URL. If not set, it is taken from the database or auto-detected. If neither yields one, metric synchronization is disabled.                                                                                                                                             |
 | PROMETHEUS_INSECURE   | **Optional.** Skip the TLS/SSL certificate verification. Can be set to 'true' or 'false'. If not set, defaults to 'false'.                                                                                                                                                                              |
 | PROMETHEUS_USERNAME   | **Optional.** Prometheus username.                                                                                                                                                                                                                                                                      |
 | PROMETHEUS_PASSWORD   | **Optional.** Prometheus password.                                                                                                                                                                                                                                                                      |
