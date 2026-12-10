@@ -206,6 +206,10 @@ func (s *StatefulSet) getIcingaState() (IcingaState, string) {
 		reason := fmt.Sprintf("StatefulSet %s/%s only has %d out of %d desired replicas available.", s.Namespace, s.Name, s.AvailableReplicas, s.DesiredReplicas)
 
 		return Warning, reason
+	case s.DesiredReplicas == 0:
+		reason := fmt.Sprintf("StatefulSet %s/%s is scaled to zero.", s.Namespace, s.Name)
+
+		return Ok, reason
 	default:
 		reason := fmt.Sprintf("StatefulSet %s/%s has all %d desired replicas available.", s.Namespace, s.Name, s.DesiredReplicas)
 

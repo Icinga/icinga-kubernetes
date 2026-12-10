@@ -207,6 +207,10 @@ func (d *Deployment) getIcingaState() (IcingaState, string) {
 		reason := fmt.Sprintf("Deployment %s/%s only has %d out of %d desired replicas available.", d.Namespace, d.Name, d.AvailableReplicas, d.DesiredReplicas)
 
 		return Warning, reason
+	case d.DesiredReplicas == 0:
+		reason := fmt.Sprintf("Deployment %s/%s is scaled to zero.", d.Namespace, d.Name)
+
+		return Ok, reason
 	default:
 		reason := fmt.Sprintf("Deployment %s/%s has all %d desired replicas available.", d.Namespace, d.Name, d.DesiredReplicas)
 
