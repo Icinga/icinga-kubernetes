@@ -203,8 +203,8 @@ icinga-kubernetes --config /path/to/config.yml
 
 ## Kubernetes Access Control Requirements
 
-Icinga for Kubernetes requires the following read-only permissions on all
-resources within a Kubernetes cluster:
+By default, Icinga for Kubernetes requires the following read-only permissions
+on all resources within a Kubernetes cluster:
 
 * **get**: Allows to retrieve details of resources.
 * **list**: Allows to list all instances of resources.
@@ -229,6 +229,10 @@ A complete example of the Kubernetes RBAC configuration is included in the
 [sample configuration](../icinga-kubernetes.example.yml). As a result, you don't
 need to manually configure access when deploying Icinga for Kubernetes using the
 sample configuration.
+
+If the namespace filter sets `include`, these permissions can be limited to the
+included namespaces as described under
+[Namespace Filtering](03-Configuration.md#permissions).
 
 **When running Icinga for Kubernetes outside of a Kubernetes cluster,
 it is required to connect as a user with the necessary permissions.**
