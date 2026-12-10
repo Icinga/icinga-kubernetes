@@ -191,7 +191,7 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: i.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

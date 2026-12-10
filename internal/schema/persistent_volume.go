@@ -96,7 +96,7 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

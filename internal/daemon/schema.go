@@ -22,7 +22,11 @@ import (
 const (
 	// The expected schema versions for MySQL and PostgreSQL.
 	expectedMySQLSchemaVersion    = "v0.5.0"
-	expectedPostgresSchemaVersion = "TODO: add version"
+	expectedPostgresSchemaVersion = "v0.5.0"
+
+	// minPostgresVersion is the oldest supported PostgreSQL major version. The schema
+	// needs LIKE on nondeterministic collations, which PostgreSQL 18 introduced.
+	minPostgresVersion = 18
 )
 
 // ApplySchema applies any pending database migrations to the given database.
@@ -30,6 +34,9 @@ const (
 // If the database is empty, it will just populate it with the entire "schema.sql"
 // file for the given DB driver. Otherwise, it will apply any pending migrations
 // from the respective "upgrades" directory of the given DB driver.
+//
+// It returns an error without changing the database if a PostgreSQL server is older
+// than minPostgresVersion.
 func ApplySchema(ctx context.Context, db *database.DB, l *logging.Logger) error {
 	var expectedSchemaVersion, driver string
 	var schema embed.FS
@@ -39,9 +46,13 @@ func ApplySchema(ctx context.Context, db *database.DB, l *logging.Logger) error 
 		schema = k8schema.MySQLSchemaDir
 		driver = "mysql"
 	case database.PostgreSQL:
+		if err := checkPostgresVersion(ctx, db); err != nil {
+			return err
+		}
+
 		expectedSchemaVersion = expectedPostgresSchemaVersion
 		driver = "pgsql"
-		// TODO: add PostgreSQL embedded schema directory when it is available.
+		schema = k8schema.PgsqlSchemaDir
 	default:
 		return errors.Errorf("unsupported database driver %q", db.DriverName())
 	}
@@ -66,6 +77,35 @@ func ApplySchema(ctx context.Context, db *database.DB, l *logging.Logger) error 
 	l.Infof("Applying pending database migrations from version %s to %s", haveSchemaVersion, expectedSchemaVersion)
 
 	return applyMigrations(ctx, db, schema, l, driver, haveSchemaVersion, expectedSchemaVersion)
+}
+
+// checkPostgresVersion returns an error if the PostgreSQL server is older than minPostgresVersion.
+func checkPostgresVersion(ctx context.Context, db *database.DB) error {
+	// server_version_num is the major version times 10000 plus the minor version.
+	var versionNum int
+	if err := retry.WithBackoff(
+		ctx,
+		func(ctx context.Context) error {
+			query := `SELECT current_setting('server_version_num')::int`
+			if err := db.GetContext(ctx, &versionNum, query); err != nil {
+				return database.CantPerformQuery(err, query)
+			}
+			return nil
+		},
+		retry.Retryable,
+		backoff.DefaultBackoff,
+		db.GetDefaultRetrySettings(),
+	); err != nil {
+		return errors.Wrap(err, "cannot get PostgreSQL server version")
+	}
+
+	if major := versionNum / 10000; major < minPostgresVersion {
+		return errors.Errorf(
+			"PostgreSQL %d is not supported, the database must run PostgreSQL %d or newer", major, minPostgresVersion,
+		)
+	}
+
+	return nil
 }
 
 // applyMigrations applies any pending migrations from the given upgradesDir.

@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"net"
 	"regexp"
@@ -330,46 +329,6 @@ func (pms *PromMetricSync) podQueries() []PromQuery {
 	return queries
 }
 
-// promMetricClusterUpsertStmt returns database upsert statement to upsert cluster metrics
-func (pms *PromMetricSync) promMetricClusterUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_cluster_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"cluster_uuid", "timestamp", "category", "name", "value"`,
-		`:cluster_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricNodeUpsertStmt returns database upsert statement to upsert node metrics
-func (pms *PromMetricSync) promMetricNodeUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_node_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"node_uuid", "timestamp", "category", "name", "value"`,
-		`:node_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricPodUpsertStmt returns database upsert statement to upsert pod metrics
-func (pms *PromMetricSync) promMetricPodUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_pod_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"pod_uuid", "timestamp", "category", "name", "value"`,
-		`:pod_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricContainerUpsertStmt returns database upsert statement to upsert container metrics
-func (pms *PromMetricSync) promMetricContainerUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_container_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"container_uuid", "timestamp", "category", "name", "value"`,
-		`:container_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
 func (pms *PromMetricSync) run(
 	ctx context.Context,
 	promQueries []PromQuery,
@@ -529,7 +488,7 @@ func (pms *PromMetricSync) Nodes(ctx context.Context, informers sync.Informers) 
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricNodeUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -584,7 +543,7 @@ func (pms *PromMetricSync) Pods(ctx context.Context, informers sync.Informers) e
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricPodUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -627,7 +586,7 @@ func (pms *PromMetricSync) Containers(ctx context.Context, informers sync.Inform
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricContainerUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -670,7 +629,7 @@ func (pms *PromMetricSync) Clusters(ctx context.Context, informers sync.Informer
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricClusterUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
