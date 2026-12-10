@@ -198,7 +198,7 @@ With locally accessible [kubeconfig](https://kubernetes.io/docs/concepts/configu
 and `config.yml` files, `icinga-kubernetes` can be executed by running:
 
 ```bash
-icinga-kubernetes -config /path/to/config.yml
+icinga-kubernetes --config /path/to/config.yml
 ```
 
 ## Kubernetes Access Control Requirements
