@@ -352,6 +352,20 @@ and needs read access to it, as in the example deployment.
   Icinga for Kubernetes lists it again about once a minute and writes all of
   its objects to the database each time.
 
+## Cluster Name
+
+Icinga for Kubernetes Web shows each cluster by its name. Set it with the
+`--cluster-name` command line flag or the `ICINGA_FOR_KUBERNETES_CLUSTER_NAME`
+environment variable, not in the configuration file. The flag takes precedence
+over the environment variable. If neither is set, the cluster has no name.
+
+```bash
+icinga-kubernetes --cluster-name "Production"
+```
+
+For systemd instances, the cluster name defaults to the environment file's name,
+see [Managing Instances with Environment Files](#managing-instances-with-environment-files).
+
 ## Multi-Cluster Support using systemd Instantiated Services
 
 Starting from Icinga for Kubernetes version 0.3.0, multi-cluster support has
