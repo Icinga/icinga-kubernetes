@@ -333,8 +333,8 @@ and needs read access to it, as in the example deployment.
 
 ### Limitations
 
-* Only run one instance of Icinga for Kubernetes per cluster and database.
-  Instances with different namespace filters remove each other's data.
+* Only run one instance of Icinga for Kubernetes per cluster. Instances with
+  different namespace filters remove each other's data.
 * Kubernetes records events about nodes and persistent volumes in the `default`
   namespace, so they are not synchronized if the filter leaves out `default`.
 * Grant list and watch together. If a resource may be listed but not watched,
