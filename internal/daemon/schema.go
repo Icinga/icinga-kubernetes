@@ -192,6 +192,11 @@ func checkSchemaVersion(ctx context.Context, db *database.DB, expectedSchemaVers
 	}
 
 	haveSchemaVersion := dbResult[0]
+	// Release 0.4.0 recorded its MySQL schema version without the "v" prefix.
+	if db.DriverName() == database.MySQL && haveSchemaVersion == "0.4.0" {
+		haveSchemaVersion = "v0.4.0"
+	}
+
 	if !semver.IsValid(haveSchemaVersion) {
 		return "", errors.Errorf("database schema version %q is not a valid semantic version", haveSchemaVersion)
 	}
