@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"strconv"
@@ -433,6 +434,12 @@ func (pms *PromMetricSync) run(
 				}
 
 				for _, res := range result.(model.Vector) {
+					// MySQL cannot store NaN or infinity. Skip them for every
+					// database to store the same metrics.
+					if value := float64(res.Value); math.IsNaN(value) || math.IsInf(value, 0) {
+						continue
+					}
+
 					entity := getEntity(promQuery, res)
 					if entity == nil {
 						continue
@@ -486,10 +493,6 @@ func (pms *PromMetricSync) Nodes(ctx context.Context, informers sync.Informers) 
 			promQueriesNode,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				nodeName := string(res.Metric["node"])
 				if nodeName == "" {
 					if strings.Contains(string(res.Metric["instance"]), ":") {
@@ -602,10 +605,6 @@ func (pms *PromMetricSync) Containers(ctx context.Context, informers sync.Inform
 			promQueriesContainer,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				//containerId := sha1.Sum([]byte(res.Metric["namespace"] + "/" + res.Metric["pod"] + "/" + res.Metric["container"]))
 
 				name := ""
@@ -649,10 +648,6 @@ func (pms *PromMetricSync) Clusters(ctx context.Context, informers sync.Informer
 			promQueriesCluster,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				//clusterId := sha1.Sum([]byte(""))
 
 				name := ""
