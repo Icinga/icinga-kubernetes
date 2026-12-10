@@ -9,7 +9,10 @@ import (
 
 func TestPodIcingaStateRunningContainers(t *testing.T) {
 	spec := kcorev1.PodSpec{
-		InitContainers: []kcorev1.Container{{Name: "migrate", Image: "shop:1.4.2"}},
+		InitContainers: []kcorev1.Container{
+			{Name: "migrate", Image: "shop:1.4.2"},
+			{Name: "proxy", Image: "envoy:1.30.0", RestartPolicy: new(kcorev1.ContainerRestartPolicyAlways)},
+		},
 		Containers: []kcorev1.Container{
 			{Name: "web", Image: "shop:1.4.2"},
 			{Name: "metrics", Image: "exporter:0.9.0"},
@@ -33,7 +36,7 @@ func TestPodIcingaStateRunningContainers(t *testing.T) {
 			// Before the kubelet reports any status, every container state is unknown.
 			name:   "created",
 			status: kcorev1.PodStatus{Phase: kcorev1.PodPending},
-			want:   "Pod default/shop-7d9f8b6c5d-x2k8q is unknown with 0 out of 2 containers running.",
+			want:   "Pod default/shop-7d9f8b6c5d-x2k8q is unknown with 0 out of 3 containers running.",
 		},
 		{
 			name: "running",
@@ -45,13 +48,16 @@ func TestPodIcingaStateRunningContainers(t *testing.T) {
 					{Type: kcorev1.ContainersReady, Status: kcorev1.ConditionTrue},
 					{Type: kcorev1.PodReady, Status: kcorev1.ConditionTrue},
 				},
-				InitContainerStatuses: []kcorev1.ContainerStatus{{
-					Name:  "migrate",
-					State: kcorev1.ContainerState{Terminated: &kcorev1.ContainerStateTerminated{Reason: "Completed"}},
-				}},
+				InitContainerStatuses: []kcorev1.ContainerStatus{
+					{
+						Name:  "migrate",
+						State: kcorev1.ContainerState{Terminated: &kcorev1.ContainerStateTerminated{Reason: "Completed"}},
+					},
+					running("proxy"),
+				},
 				ContainerStatuses: []kcorev1.ContainerStatus{running("web"), running("metrics")},
 			},
-			want: "Pod default/shop-7d9f8b6c5d-x2k8q is ok with 2 out of 2 containers running.",
+			want: "Pod default/shop-7d9f8b6c5d-x2k8q is ok with 3 out of 3 containers running.",
 		},
 	}
 
