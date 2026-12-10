@@ -68,8 +68,8 @@ type ServiceCondition struct {
 	Status             ConditionStatus
 	ObservedGeneration int64
 	LastTransition     types.UnixMilli
-	Reason             string
-	Message            string
+	Reason             Text
+	Message            Text
 }
 
 func (s ServiceCondition) ID() database.ID {
@@ -102,8 +102,8 @@ func (s *Service) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:             ConditionStatus(condition.Status),
 			ObservedGeneration: condition.ObservedGeneration,
 			LastTransition:     types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:             condition.Reason,
-			Message:            condition.Message,
+			Reason:             Text(condition.Reason),
+			Message:            Text(condition.Message),
 		})
 	}
 

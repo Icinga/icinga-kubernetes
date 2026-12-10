@@ -37,7 +37,7 @@ func TestStatefulSetIcingaState(t *testing.T) {
 			s := NewStatefulSet().(*StatefulSet)
 			s.Obtain(statefulSet, EnsureUUID("cluster-uid"))
 
-			if s.IcingaState != tt.want || s.IcingaStateReason != tt.reason {
+			if s.IcingaState != tt.want || string(s.IcingaStateReason) != tt.reason {
 				t.Errorf("IcingaState = %s (%q), want %s (%q)", s.IcingaState, s.IcingaStateReason, tt.want, tt.reason)
 			}
 		})

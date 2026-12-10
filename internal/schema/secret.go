@@ -11,7 +11,7 @@ import (
 
 type Secret struct {
 	Meta
-	Type        string
+	Type        Text
 	Immutable   types.Bool
 	Labels      []Label      `db:"-"`
 	Annotations []Annotation `db:"-"`
@@ -26,7 +26,7 @@ func (s *Secret) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 
 	secret := k8s.(*kcorev1.Secret)
 
-	s.Type = string(secret.Type)
+	s.Type = Text(secret.Type)
 
 	var immutable bool
 	if secret.Immutable != nil {

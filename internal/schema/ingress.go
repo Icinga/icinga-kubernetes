@@ -52,8 +52,8 @@ type IngressBackendResource struct {
 	IngressUuid     types.UUID
 	IngressRuleUuid types.UUID
 	ApiGroup        types.String
-	Kind            string
-	Name            string
+	Kind            Text
+	Name            Text
 }
 
 func (i IngressBackendResource) ID() database.ID {
@@ -114,8 +114,8 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 				ResourceUuid: resourceUuid,
 				IngressUuid:  i.Uuid,
 				ApiGroup:     apiGroup,
-				Kind:         ingress.Spec.DefaultBackend.Resource.Kind,
-				Name:         ingress.Spec.DefaultBackend.Resource.Name,
+				Kind:         Text(ingress.Spec.DefaultBackend.Resource.Kind),
+				Name:         Text(ingress.Spec.DefaultBackend.Resource.Name),
 			})
 		}
 	}
@@ -159,8 +159,8 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 					IngressUuid:     i.Uuid,
 					IngressRuleUuid: ingressRuleUuid,
 					ApiGroup:        apiGroup,
-					Kind:            ruleValue.Backend.Resource.Kind,
-					Name:            ruleValue.Backend.Resource.Name,
+					Kind:            Text(ruleValue.Backend.Resource.Kind),
+					Name:            Text(ruleValue.Backend.Resource.Name),
 				})
 				i.IngressRule = append(i.IngressRule, IngressRule{
 					Uuid:        ingressRuleUuid,

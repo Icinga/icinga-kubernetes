@@ -27,7 +27,7 @@ type DaemonSet struct {
 	NumberUnavailable      int32
 	Yaml                   string
 	IcingaState            IcingaState
-	IcingaStateReason      string
+	IcingaStateReason      Text
 	Conditions             []DaemonSetCondition `db:"-"`
 	Owners                 []DaemonSetOwner     `db:"-"`
 	Labels                 []Label              `db:"-"`
@@ -40,8 +40,8 @@ type DaemonSetCondition struct {
 	Type           string
 	Status         ConditionStatus
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (d DaemonSetCondition) ID() database.ID {
@@ -52,8 +52,8 @@ type DaemonSetOwner struct {
 	kdatabase.EntityStub
 	DaemonSetUuid      types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -64,7 +64,7 @@ func (d DaemonSetOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (d DaemonSetOwner) ownerRef() (string, string) { return d.Kind, d.Name }
+func (d DaemonSetOwner) ownerRef() (string, string) { return string(d.Kind), string(d.Name) }
 
 func NewDaemonSet() Resource {
 	return &DaemonSet{}
@@ -84,7 +84,8 @@ func (d *DaemonSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	d.UpdateNumberScheduled = daemonSet.Status.UpdatedNumberScheduled
 	d.NumberAvailable = daemonSet.Status.NumberAvailable
 	d.NumberUnavailable = daemonSet.Status.NumberUnavailable
-	d.IcingaState, d.IcingaStateReason = d.getIcingaState()
+	icingaState, icingaStateReason := d.getIcingaState()
+	d.IcingaState, d.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, condition := range daemonSet.Status.Conditions {
 		d.Conditions = append(d.Conditions, DaemonSetCondition{
@@ -92,8 +93,8 @@ func (d *DaemonSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Type:           string(condition.Type),
 			Status:         ConditionStatus(condition.Status),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
@@ -108,8 +109,8 @@ func (d *DaemonSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Owners = append(d.Owners, DaemonSetOwner{
 			DaemonSetUuid:      d.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -151,7 +152,7 @@ func (d *DaemonSet) MarshalEvent() *event.Event {
 			"resource":     "daemon_set",
 		},
 		Severity: d.IcingaState.ToSeverity(),
-		Message:  d.IcingaStateReason,
+		Message:  string(d.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{

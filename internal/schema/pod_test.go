@@ -74,7 +74,7 @@ func TestPodIcingaStateRunningContainers(t *testing.T) {
 			p := NewPodFactory(nil).New().(*Pod)
 			p.Obtain(pod, EnsureUUID("cluster-uid"))
 
-			if firstLine, _, _ := strings.Cut(p.IcingaStateReason, "\n"); firstLine != tt.want {
+			if firstLine, _, _ := strings.Cut(string(p.IcingaStateReason), "\n"); firstLine != tt.want {
 				t.Errorf("IcingaStateReason starts with %q, want %q", firstLine, tt.want)
 			}
 		})

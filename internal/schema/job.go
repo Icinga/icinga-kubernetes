@@ -30,7 +30,7 @@ type Job struct {
 	Failed                  int32
 	Yaml                    string
 	IcingaState             IcingaState
-	IcingaStateReason       string
+	IcingaStateReason       Text
 	Conditions              []JobCondition `db:"-"`
 	Labels                  []Label        `db:"-"`
 	Annotations             []Annotation   `db:"-"`
@@ -44,8 +44,8 @@ type JobCondition struct {
 	Status         ConditionStatus
 	LastProbe      types.UnixMilli
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (j JobCondition) ID() database.ID {
@@ -56,8 +56,8 @@ type JobOwner struct {
 	kdatabase.EntityStub
 	JobUuid            types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -68,7 +68,7 @@ func (j JobOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (j JobOwner) ownerRef() (string, string) { return j.Kind, j.Name }
+func (j JobOwner) ownerRef() (string, string) { return string(j.Kind), string(j.Name) }
 
 func NewJob() Resource {
 	return &Job{}
@@ -126,7 +126,8 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	j.Active = job.Status.Active
 	j.Succeeded = job.Status.Succeeded
 	j.Failed = job.Status.Failed
-	j.IcingaState, j.IcingaStateReason = j.getIcingaState(job)
+	icingaState, icingaStateReason := j.getIcingaState(job)
+	j.IcingaState, j.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, condition := range job.Status.Conditions {
 		j.Conditions = append(j.Conditions, JobCondition{
@@ -135,8 +136,8 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:         ConditionStatus(condition.Status),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
@@ -171,8 +172,8 @@ func (j *Job) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		j.Owners = append(j.Owners, JobOwner{
 			JobUuid:            j.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),

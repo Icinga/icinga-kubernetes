@@ -32,8 +32,8 @@ type PersistentVolume struct {
 type PersistentVolumeClaimRef struct {
 	kdatabase.EntityStub
 	PersistentVolumeUuid types.UUID
-	Kind                 string
-	Name                 string
+	Kind                 Text
+	Name                 Text
 	Uid                  ktypes.UID
 }
 
@@ -74,8 +74,8 @@ func (p *PersistentVolume) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	if persistentVolume.Spec.ClaimRef != nil {
 		p.Claim = &PersistentVolumeClaimRef{
 			PersistentVolumeUuid: p.Uuid,
-			Kind:                 persistentVolume.Spec.ClaimRef.Kind,
-			Name:                 persistentVolume.Spec.ClaimRef.Name,
+			Kind:                 Text(persistentVolume.Spec.ClaimRef.Kind),
+			Name:                 Text(persistentVolume.Spec.ClaimRef.Name),
 			Uid:                  persistentVolume.Spec.ClaimRef.UID,
 		}
 	}

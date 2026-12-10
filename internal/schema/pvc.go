@@ -55,8 +55,8 @@ type PvcCondition struct {
 	Status         ConditionStatus
 	LastProbe      types.UnixMilli
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (p PvcCondition) ID() database.ID {
@@ -100,8 +100,8 @@ func (p *Pvc) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:         ConditionStatus(condition.Status),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 

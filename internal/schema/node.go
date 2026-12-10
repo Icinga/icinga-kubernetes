@@ -28,18 +28,18 @@ type Node struct {
 	PodCapacity             int64
 	Yaml                    string
 	Roles                   string
-	MachineId               string
-	SystemUUID              string
-	BootId                  string
-	KernelVersion           string
-	OsImage                 string
-	OperatingSystem         string
-	Architecture            string
-	ContainerRuntimeVersion string
-	KubeletVersion          string
-	KubeProxyVersion        string
+	MachineId               Text
+	SystemUUID              Text
+	BootId                  Text
+	KernelVersion           Text
+	OsImage                 Text
+	OperatingSystem         Text
+	Architecture            Text
+	ContainerRuntimeVersion Text
+	KubeletVersion          Text
+	KubeProxyVersion        Text
 	IcingaState             IcingaState
-	IcingaStateReason       string
+	IcingaStateReason       Text
 	Conditions              []NodeCondition `db:"-"`
 	Volumes                 []NodeVolume    `db:"-"`
 	Labels                  []Label         `db:"-"`
@@ -53,8 +53,8 @@ type NodeCondition struct {
 	Status         ConditionStatus
 	LastHeartbeat  types.UnixMilli
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (n NodeCondition) ID() database.ID {
@@ -65,7 +65,7 @@ type NodeVolume struct {
 	kdatabase.EntityStub
 	NodeUuid   types.UUID
 	Name       kcorev1.UniqueVolumeName
-	DevicePath string
+	DevicePath Text
 	Mounted    types.Bool
 }
 
@@ -97,16 +97,16 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	n.MemoryCapacity = node.Status.Capacity.Memory().MilliValue()
 	n.MemoryAllocatable = node.Status.Allocatable.Memory().MilliValue()
 	n.PodCapacity = node.Status.Allocatable.Pods().Value()
-	n.MachineId = node.Status.NodeInfo.MachineID
-	n.SystemUUID = node.Status.NodeInfo.SystemUUID
-	n.BootId = node.Status.NodeInfo.BootID
-	n.KernelVersion = node.Status.NodeInfo.KernelVersion
-	n.OsImage = node.Status.NodeInfo.OSImage
-	n.OperatingSystem = node.Status.NodeInfo.OperatingSystem
-	n.Architecture = node.Status.NodeInfo.Architecture
-	n.ContainerRuntimeVersion = node.Status.NodeInfo.ContainerRuntimeVersion
-	n.KubeletVersion = node.Status.NodeInfo.KubeletVersion
-	n.KubeProxyVersion = node.Status.NodeInfo.KubeProxyVersion //nolint:staticcheck // deprecated
+	n.MachineId = Text(node.Status.NodeInfo.MachineID)
+	n.SystemUUID = Text(node.Status.NodeInfo.SystemUUID)
+	n.BootId = Text(node.Status.NodeInfo.BootID)
+	n.KernelVersion = Text(node.Status.NodeInfo.KernelVersion)
+	n.OsImage = Text(node.Status.NodeInfo.OSImage)
+	n.OperatingSystem = Text(node.Status.NodeInfo.OperatingSystem)
+	n.Architecture = Text(node.Status.NodeInfo.Architecture)
+	n.ContainerRuntimeVersion = Text(node.Status.NodeInfo.ContainerRuntimeVersion)
+	n.KubeletVersion = Text(node.Status.NodeInfo.KubeletVersion)
+	n.KubeProxyVersion = Text(node.Status.NodeInfo.KubeProxyVersion) //nolint:staticcheck // deprecated
 
 	var roles []string
 	for labelName, labelValue := range node.Labels {
@@ -120,7 +120,8 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	}
 	n.Roles = strings.Join(roles, ", ")
 
-	n.IcingaState, n.IcingaStateReason = n.getIcingaState(node)
+	icingaState, icingaStateReason := n.getIcingaState(node)
+	n.IcingaState, n.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, condition := range node.Status.Conditions {
 		n.Conditions = append(n.Conditions, NodeCondition{
@@ -129,8 +130,8 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Status:         ConditionStatus(condition.Status),
 			LastHeartbeat:  types.UnixMilli(condition.LastHeartbeatTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
@@ -144,7 +145,7 @@ func (n *Node) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		n.Volumes = append(n.Volumes, NodeVolume{
 			NodeUuid:   n.Uuid,
 			Name:       volume.Name,
-			DevicePath: volume.DevicePath,
+			DevicePath: Text(volume.DevicePath),
 			Mounted:    types.MakeBool(mounted),
 		})
 	}
@@ -183,7 +184,7 @@ func (n *Node) MarshalEvent() *event.Event {
 			"resource":     "node",
 		},
 		Severity: n.IcingaState.ToSeverity(),
-		Message:  n.IcingaStateReason,
+		Message:  string(n.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{

@@ -31,7 +31,7 @@ type StatefulSet struct {
 	AvailableReplicas                               int32
 	Yaml                                            string
 	IcingaState                                     IcingaState
-	IcingaStateReason                               string
+	IcingaStateReason                               Text
 	Conditions                                      []StatefulSetCondition `db:"-"`
 	Owners                                          []StatefulSetOwner     `db:"-"`
 	Labels                                          []Label                `db:"-"`
@@ -44,8 +44,8 @@ type StatefulSetCondition struct {
 	Type            string
 	Status          ConditionStatus
 	LastTransition  types.UnixMilli
-	Reason          string
-	Message         string
+	Reason          Text
+	Message         Text
 }
 
 func (s StatefulSetCondition) ID() database.ID {
@@ -56,8 +56,8 @@ type StatefulSetOwner struct {
 	kdatabase.EntityStub
 	StatefulSetUuid    types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -68,7 +68,7 @@ func (s StatefulSetOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (s StatefulSetOwner) ownerRef() (string, string) { return s.Kind, s.Name }
+func (s StatefulSetOwner) ownerRef() (string, string) { return string(s.Kind), string(s.Name) }
 
 func NewStatefulSet() Resource {
 	return &StatefulSet{}
@@ -108,7 +108,8 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	s.CurrentReplicas = statefulSet.Status.CurrentReplicas
 	s.UpdatedReplicas = statefulSet.Status.UpdatedReplicas
 	s.AvailableReplicas = statefulSet.Status.AvailableReplicas
-	s.IcingaState, s.IcingaStateReason = s.getIcingaState()
+	icingaState, icingaStateReason := s.getIcingaState()
+	s.IcingaState, s.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, condition := range statefulSet.Status.Conditions {
 		s.Conditions = append(s.Conditions, StatefulSetCondition{
@@ -116,8 +117,8 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Type:            string(condition.Type),
 			Status:          ConditionStatus(condition.Status),
 			LastTransition:  types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:          condition.Reason,
-			Message:         condition.Message,
+			Reason:          Text(condition.Reason),
+			Message:         Text(condition.Message),
 		})
 	}
 
@@ -132,8 +133,8 @@ func (s *StatefulSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		s.Owners = append(s.Owners, StatefulSetOwner{
 			StatefulSetUuid:    s.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -175,7 +176,7 @@ func (s *StatefulSet) MarshalEvent() *event.Event {
 			"resource":     "stateful_set",
 		},
 		Severity: s.IcingaState.ToSeverity(),
-		Message:  s.IcingaStateReason,
+		Message:  string(s.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{
