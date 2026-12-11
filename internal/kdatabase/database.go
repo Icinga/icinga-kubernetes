@@ -329,9 +329,7 @@ func (db *DB) UpsertStreamedCascading(
 
 		table := database.TableName(rel)
 		if rel.ForeignKey() == "" {
-			return errors.Errorf(
-				"relation of %q to %q has no foreign key", database.TableName(first), table,
-			)
+			return errors.Errorf("relation of %q to %q has no foreign key", database.TableName(first), table)
 		}
 		if _, ok := rel.NewEntity().(HasRelations); ok {
 			return errors.Errorf("cannot replace rows of %q, as they have relations of their own", table)
@@ -342,6 +340,8 @@ func (db *DB) UpsertStreamedCascading(
 
 		replaced[table] = rel
 	}
+	// A relation that upserts into a replaced table may be listed before the one
+	// that replaces it, so look for those once all replaced tables are known.
 	for _, rel := range relations.Relations() {
 		if _, exists := replaced[database.TableName(rel)]; exists && !rel.ReplaceOnUpsert() {
 			return errors.Errorf("cannot both replace and upsert rows of %q", database.TableName(rel))

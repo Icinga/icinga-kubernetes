@@ -101,10 +101,10 @@ func TestUpsertStreamedCascadingReplacingRelations(t *testing.T) {
 	l1, l2, l3, l4, n1 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
 	parents := []database.Entity{
-		&testReplacingParent{testRow: testRow{Uuid: p1}, Labels: []testLabel{{Uuid: l1}, {Uuid: l2}}},
-		&testReplacingParent{testRow: testRow{Uuid: p2}, Notes: []testNote{{Uuid: n1}}},
+		&testReplacingParent{Uuid: p1, Labels: []testLabel{{Uuid: l1}, {Uuid: l2}}},
+		&testReplacingParent{Uuid: p2, Notes: []testNote{{Uuid: n1}}},
 		&testReplacingParent{
-			testRow:      testRow{Uuid: p1},
+			Uuid:         p1,
 			Labels:       []testLabel{{Uuid: l3}},
 			PrimaryLabel: &testLabel{testRow{Uuid: l4}},
 		},
