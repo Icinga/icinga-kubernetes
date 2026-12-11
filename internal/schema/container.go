@@ -64,12 +64,12 @@ type ContainerCommon struct {
 	Uuid              types.UUID
 	PodUuid           types.UUID
 	Name              string
-	Image             string
+	Image             Text
 	ImagePullPolicy   string
 	State             types.String
 	StateDetails      types.String
 	IcingaState       IcingaState
-	IcingaStateReason string
+	IcingaStateReason Text
 	Devices           []ContainerDevice `db:"-"`
 	Mounts            []ContainerMount  `db:"-"`
 }
@@ -82,7 +82,7 @@ func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container
 	c.Uuid = NewUUID(podUuid, container.Name)
 	c.PodUuid = podUuid
 	c.Name = container.Name
-	c.Image = container.Image
+	c.Image = Text(container.Image)
 	c.ImagePullPolicy = string(container.ImagePullPolicy)
 
 	state, stateDetails, err := MarshalFirstNonNilStructFieldToJSON(status.State)
@@ -92,14 +92,15 @@ func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container
 
 	c.State = types.MakeString(state, types.TransformEmptyStringToNull)
 	c.StateDetails = types.MakeString(stateDetails, types.TransformEmptyStringToNull)
-	c.IcingaState, c.IcingaStateReason = GetContainerState(container, status)
+	icingaState, icingaStateReason := GetContainerState(container, status)
+	c.IcingaState, c.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, device := range container.VolumeDevices {
 		c.Devices = append(c.Devices, ContainerDevice{
 			ContainerUuid: c.Uuid,
 			PodUuid:       c.PodUuid,
 			Name:          device.Name,
-			Path:          device.DevicePath,
+			Path:          Text(device.DevicePath),
 		})
 	}
 
@@ -108,7 +109,7 @@ func (c *ContainerCommon) Obtain(podUuid types.UUID, container kcorev1.Container
 			ContainerUuid: c.Uuid,
 			PodUuid:       c.PodUuid,
 			VolumeName:    mount.Name,
-			Path:          mount.MountPath,
+			Path:          Text(mount.MountPath),
 			SubPath:       types.MakeString(mount.SubPath, types.TransformEmptyStringToNull),
 			ReadOnly:      types.MakeBool(mount.ReadOnly),
 		})
@@ -232,7 +233,7 @@ type ContainerDevice struct {
 	ContainerUuid types.UUID
 	PodUuid       types.UUID
 	Name          string
-	Path          string
+	Path          Text
 }
 
 func (c ContainerDevice) ID() database.ID {
@@ -244,7 +245,7 @@ type ContainerMount struct {
 	ContainerUuid types.UUID
 	PodUuid       types.UUID
 	VolumeName    string
-	Path          string
+	Path          Text
 	SubPath       types.String
 	ReadOnly      types.Bool
 }
@@ -254,7 +255,7 @@ func (c ContainerMount) ID() database.ID {
 }
 
 type ContainerLogMeta struct {
-	Logs       string          `db:"logs"`
+	Logs       Text            `db:"logs"`
 	LastUpdate types.UnixMilli `db:"last_update"`
 }
 
@@ -333,7 +334,7 @@ func (cl *ContainerLog) syncContainerLogs(
 	}
 
 	cl.LastUpdate = types.UnixMilli(time.Now())
-	cl.Logs = truncate(cl.Logs+string(logs), MaxLogLength)
+	cl.appendLogs(logs)
 	entities := make(chan database.Entity, 1)
 	entities <- cl
 	close(entities)
@@ -602,7 +603,7 @@ func SyncContainers(
 
 						containerLogsMu.Lock()
 						if cl, ok := containerLogs[container.Uuid.String()]; ok {
-							containerLog.Logs = truncate(cl.Logs, MaxLogLength)
+							containerLog.Logs = Text(truncate(string(cl.Logs), MaxLogLength))
 						}
 						containerLogsMu.Unlock()
 
@@ -657,6 +658,13 @@ func warmup(ctx context.Context, db *kdatabase.DB) error {
 	})
 
 	return g.Wait()
+}
+
+// appendLogs appends logs and keeps the most recent output within MaxLogLength bytes.
+// It replaces invalid UTF-8 with U+FFFD, because containers can write any bytes,
+// but the databases accept only valid UTF-8.
+func (cl *ContainerLog) appendLogs(logs []byte) {
+	cl.Logs = Text(truncate(strings.ToValidUTF8(string(cl.Logs)+string(logs), "\uFFFD"), MaxLogLength))
 }
 
 // truncate truncates a UTF-8 string from the front to ensure it does not

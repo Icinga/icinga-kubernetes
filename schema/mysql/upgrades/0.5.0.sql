@@ -180,5 +180,33 @@ ALTER TABLE event
     DROP INDEX idx_event_created,
     ADD INDEX idx_event_created (cluster_uuid, created) COMMENT 'Filter for deleting old events';
 
+-- Give every icinga_state column the values and order that job and pod already use.
+ALTER TABLE container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE init_container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE sidecar_container
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE cron_job
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE daemon_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE deployment
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE node
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE replica_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
+ALTER TABLE stateful_set
+    MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);

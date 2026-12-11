@@ -12,12 +12,12 @@ type Event struct {
 	ReportingController types.String
 	ReportingInstance   types.String
 	Action              types.String
-	Reason              string
-	Note                string
-	Type                string
-	ReferenceKind       string
+	Reason              Text
+	Note                Text
+	Type                Text
+	ReferenceKind       Text
 	ReferenceNamespace  types.String
-	ReferenceName       string
+	ReferenceName       Text
 	FirstSeen           types.UnixMilli
 	LastSeen            types.UnixMilli
 	Count               int32
@@ -37,12 +37,12 @@ func (e *Event) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	e.ReportingController = types.MakeString(event.ReportingController, types.TransformEmptyStringToNull)
 	e.ReportingInstance = types.MakeString(event.ReportingInstance, types.TransformEmptyStringToNull)
 	e.Action = types.MakeString(event.Action, types.TransformEmptyStringToNull)
-	e.Reason = event.Reason
-	e.Note = event.Note
-	e.Type = event.Type
-	e.ReferenceKind = event.Regarding.Kind
+	e.Reason = Text(event.Reason)
+	e.Note = Text(event.Note)
+	e.Type = Text(event.Type)
+	e.ReferenceKind = Text(event.Regarding.Kind)
 	e.ReferenceNamespace = types.MakeString(event.Regarding.Namespace, types.TransformEmptyStringToNull)
-	e.ReferenceName = event.Regarding.Name
+	e.ReferenceName = Text(event.Regarding.Name)
 
 	if !event.EventTime.Time.IsZero() {
 		e.FirstSeen = types.UnixMilli(event.EventTime.Time)

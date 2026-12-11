@@ -29,7 +29,7 @@ type Deployment struct {
 	UnavailableReplicas     int32
 	Yaml                    string
 	IcingaState             IcingaState
-	IcingaStateReason       string
+	IcingaStateReason       Text
 	Conditions              []DeploymentCondition `db:"-"`
 	Owners                  []DeploymentOwner     `db:"-"`
 	Labels                  []Label               `db:"-"`
@@ -40,11 +40,11 @@ type DeploymentCondition struct {
 	kdatabase.EntityStub
 	DeploymentUuid types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastUpdate     types.UnixMilli
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (d DeploymentCondition) ID() database.ID {
@@ -55,8 +55,8 @@ type DeploymentOwner struct {
 	kdatabase.EntityStub
 	DeploymentUuid     types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -67,7 +67,7 @@ func (d DeploymentOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (d DeploymentOwner) ownerRef() (string, string) { return d.Kind, d.Name }
+func (d DeploymentOwner) ownerRef() (string, string) { return string(d.Kind), string(d.Name) }
 
 func NewDeployment() Resource {
 	return &Deployment{}
@@ -97,15 +97,16 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Conditions = append(d.Conditions, DeploymentCondition{
 			DeploymentUuid: d.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastUpdate:     types.UnixMilli(condition.LastUpdateTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
-	d.IcingaState, d.IcingaStateReason = d.getIcingaState()
+	icingaState, icingaStateReason := d.getIcingaState()
+	d.IcingaState, d.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, ownerReference := range deployment.OwnerReferences {
 		var blockOwnerDeletion, controller bool
@@ -118,8 +119,8 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		d.Owners = append(d.Owners, DeploymentOwner{
 			DeploymentUuid:     d.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -142,7 +143,7 @@ func (d *Deployment) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: d.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 
@@ -161,7 +162,7 @@ func (d *Deployment) MarshalEvent() *event.Event {
 			"resource":     "deployment",
 		},
 		Severity: d.IcingaState.ToSeverity(),
-		Message:  d.IcingaStateReason,
+		Message:  string(d.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{
@@ -180,13 +181,13 @@ func (d *Deployment) MarshalEvent() *event.Event {
 // and replica counts. The conditions have to be collected before calling it.
 func (d *Deployment) getIcingaState() (IcingaState, string) {
 	for _, condition := range d.Conditions {
-		if condition.Type == string(kappsv1.DeploymentAvailable) && condition.Status != string(kcorev1.ConditionTrue) {
-			reason := fmt.Sprintf("Deployment %s/%s is not available: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
+		if condition.Type == string(kappsv1.DeploymentAvailable) && condition.Status != ConditionStatus(kcorev1.ConditionTrue) {
+			reason := fmt.Sprintf("Deployment %s/%s is not available: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(string(condition.Message)))
 
 			return Critical, reason
 		}
-		if condition.Type == string(kappsv1.DeploymentReplicaFailure) && condition.Status == string(kcorev1.ConditionTrue) {
-			reason := fmt.Sprintf("Deployment %s/%s has replica failure: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
+		if condition.Type == string(kappsv1.DeploymentReplicaFailure) && condition.Status == ConditionStatus(kcorev1.ConditionTrue) {
+			reason := fmt.Sprintf("Deployment %s/%s has replica failure: %s.", d.Namespace, d.Name, removeTrailingWhitespaceAndFullStop(string(condition.Message)))
 
 			return Critical, reason
 		}

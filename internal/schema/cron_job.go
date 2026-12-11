@@ -25,7 +25,7 @@ type CronJob struct {
 	LastSuccessfulTime         types.UnixMilli
 	Yaml                       string
 	IcingaState                IcingaState
-	IcingaStateReason          string
+	IcingaStateReason          Text
 	Labels                     []Label      `db:"-"`
 	Annotations                []Annotation `db:"-"`
 }
@@ -65,7 +65,8 @@ func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		c.LastSuccessfulTime = types.UnixMilli(cronJob.Status.LastSuccessfulTime.Time)
 	}
 
-	c.IcingaState, c.IcingaStateReason = c.getIcingaState()
+	icingaState, icingaStateReason := c.getIcingaState()
+	c.IcingaState, c.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for labelName, labelValue := range cronJob.Labels {
 		labelUuid := NewUUID(c.Uuid, strings.ToLower(labelName+":"+labelValue))
@@ -83,7 +84,7 @@ func (c *CronJob) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: c.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

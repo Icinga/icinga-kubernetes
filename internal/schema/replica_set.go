@@ -25,7 +25,7 @@ type ReplicaSet struct {
 	AvailableReplicas    int32
 	Yaml                 string
 	IcingaState          IcingaState
-	IcingaStateReason    string
+	IcingaStateReason    Text
 	Conditions           []ReplicaSetCondition `db:"-"`
 	Owners               []ReplicaSetOwner     `db:"-"`
 	Labels               []Label               `db:"-"`
@@ -36,10 +36,10 @@ type ReplicaSetCondition struct {
 	kdatabase.EntityStub
 	ReplicaSetUuid types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (r ReplicaSetCondition) ID() database.ID {
@@ -50,8 +50,8 @@ type ReplicaSetOwner struct {
 	kdatabase.EntityStub
 	ReplicaSetUuid     types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -62,7 +62,7 @@ func (r ReplicaSetOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (r ReplicaSetOwner) ownerRef() (string, string) { return r.Kind, r.Name }
+func (r ReplicaSetOwner) ownerRef() (string, string) { return string(r.Kind), string(r.Name) }
 
 func NewReplicaSet() Resource {
 	return &ReplicaSet{}
@@ -88,14 +88,15 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		r.Conditions = append(r.Conditions, ReplicaSetCondition{
 			ReplicaSetUuid: r.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
-	r.IcingaState, r.IcingaStateReason = r.getIcingaState()
+	icingaState, icingaStateReason := r.getIcingaState()
+	r.IcingaState, r.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, ownerReference := range replicaSet.OwnerReferences {
 		var blockOwnerDeletion, controller bool
@@ -108,8 +109,8 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		r.Owners = append(r.Owners, ReplicaSetOwner{
 			ReplicaSetUuid:     r.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -132,7 +133,7 @@ func (r *ReplicaSet) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: r.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 
@@ -151,7 +152,7 @@ func (r *ReplicaSet) MarshalEvent() *event.Event {
 			"resource":     "replica_set",
 		},
 		Severity: r.IcingaState.ToSeverity(),
-		Message:  r.IcingaStateReason,
+		Message:  string(r.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{
@@ -170,8 +171,8 @@ func (r *ReplicaSet) MarshalEvent() *event.Event {
 // and replica counts. The conditions have to be collected before calling it.
 func (r *ReplicaSet) getIcingaState() (IcingaState, string) {
 	for _, condition := range r.Conditions {
-		if condition.Type == string(kappsv1.ReplicaSetReplicaFailure) && condition.Status == string(kcorev1.ConditionTrue) {
-			reason := fmt.Sprintf("ReplicaSet %s/%s has a failure condition: %s.", r.Namespace, r.Name, removeTrailingWhitespaceAndFullStop(condition.Message))
+		if condition.Type == string(kappsv1.ReplicaSetReplicaFailure) && condition.Status == ConditionStatus(kcorev1.ConditionTrue) {
+			reason := fmt.Sprintf("ReplicaSet %s/%s has a failure condition: %s.", r.Namespace, r.Name, removeTrailingWhitespaceAndFullStop(string(condition.Message)))
 
 			return Critical, reason
 		}

@@ -44,11 +44,11 @@ type EndpointTargetRef struct {
 	kdatabase.EntityStub
 	EndpointSliceUuid types.UUID
 	Kind              types.String
-	Namespace         string
-	Name              string
+	Namespace         Text
+	Name              Text
 	Uid               ktypes.UID
-	ApiVersion        string
-	ResourceVersion   string
+	ApiVersion        Text
+	ResourceVersion   Text
 }
 
 func (e EndpointTargetRef) ID() database.ID {
@@ -133,12 +133,12 @@ func (e *EndpointSlice) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		}
 		e.EndpointTargetRefs = append(e.EndpointTargetRefs, EndpointTargetRef{
 			EndpointSliceUuid: e.Uuid,
-			Kind:              types.MakeString(targetRef.Kind, types.TransformEmptyStringToNull),
-			Namespace:         targetRef.Namespace,
-			Name:              targetRef.Name,
+			Kind:              types.MakeString(strings.ToLower(targetRef.Kind), types.TransformEmptyStringToNull),
+			Namespace:         Text(targetRef.Namespace),
+			Name:              Text(targetRef.Name),
 			Uid:               targetRef.UID,
-			ApiVersion:        targetRef.APIVersion,
-			ResourceVersion:   targetRef.ResourceVersion,
+			ApiVersion:        Text(targetRef.APIVersion),
+			ResourceVersion:   Text(targetRef.ResourceVersion),
 		})
 	}
 }

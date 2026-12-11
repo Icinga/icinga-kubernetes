@@ -11,7 +11,9 @@ type Annotation struct {
 	Uuid         types.UUID
 	ResourceUuid types.UUID
 	Name         string
-	Value        string
+	// Value is stored as bytes. It must not be nil, even for an empty annotation,
+	// because a nil slice is written as NULL and the column is NOT NULL.
+	Value []byte
 }
 
 func (a Annotation) ID() database.ID {

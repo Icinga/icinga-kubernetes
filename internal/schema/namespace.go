@@ -23,10 +23,10 @@ type NamespaceCondition struct {
 	kdatabase.EntityStub
 	NamespaceUuid  types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (n NamespaceCondition) ID() database.ID {
@@ -48,10 +48,10 @@ func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		n.Conditions = append(n.Conditions, NamespaceCondition{
 			NamespaceUuid:  n.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
@@ -71,7 +71,7 @@ func (n *Namespace) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: n.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 

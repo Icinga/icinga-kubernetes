@@ -39,7 +39,7 @@ func TestReplicaSetIcingaState(t *testing.T) {
 			r := NewReplicaSet().(*ReplicaSet)
 			r.Obtain(replicaSet, EnsureUUID("cluster-uid"))
 
-			if r.IcingaState != tt.want || r.IcingaStateReason != tt.reason {
+			if r.IcingaState != tt.want || string(r.IcingaStateReason) != tt.reason {
 				t.Errorf("IcingaState = %s (%q), want %s (%q)", r.IcingaState, r.IcingaStateReason, tt.want, tt.reason)
 			}
 		})
@@ -97,7 +97,7 @@ func TestReplicaSetIcingaStateConditions(t *testing.T) {
 			r := NewReplicaSet().(*ReplicaSet)
 			r.Obtain(replicaSet, EnsureUUID("cluster-uid"))
 
-			if r.IcingaState != tt.want || r.IcingaStateReason != tt.reason {
+			if r.IcingaState != tt.want || string(r.IcingaStateReason) != tt.reason {
 				t.Errorf("IcingaState = %s (%q), want %s (%q)", r.IcingaState, r.IcingaStateReason, tt.want, tt.reason)
 			}
 		})

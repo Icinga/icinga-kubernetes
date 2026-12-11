@@ -2,7 +2,7 @@ package metrics
 
 import (
 	"context"
-	"fmt"
+	"math"
 	"net"
 	"regexp"
 	"strconv"
@@ -329,46 +329,6 @@ func (pms *PromMetricSync) podQueries() []PromQuery {
 	return queries
 }
 
-// promMetricClusterUpsertStmt returns database upsert statement to upsert cluster metrics
-func (pms *PromMetricSync) promMetricClusterUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_cluster_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"cluster_uuid", "timestamp", "category", "name", "value"`,
-		`:cluster_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricNodeUpsertStmt returns database upsert statement to upsert node metrics
-func (pms *PromMetricSync) promMetricNodeUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_node_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"node_uuid", "timestamp", "category", "name", "value"`,
-		`:node_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricPodUpsertStmt returns database upsert statement to upsert pod metrics
-func (pms *PromMetricSync) promMetricPodUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_pod_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"pod_uuid", "timestamp", "category", "name", "value"`,
-		`:pod_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
-// promMetricContainerUpsertStmt returns database upsert statement to upsert container metrics
-func (pms *PromMetricSync) promMetricContainerUpsertStmt() string {
-	return fmt.Sprintf(
-		`INSERT INTO "prometheus_container_metric" (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s`,
-		`"container_uuid", "timestamp", "category", "name", "value"`,
-		`:container_uuid, :timestamp, :category, :name, :value`,
-		`"value"=VALUES("value")`,
-	)
-}
-
 func (pms *PromMetricSync) run(
 	ctx context.Context,
 	promQueries []PromQuery,
@@ -433,6 +393,12 @@ func (pms *PromMetricSync) run(
 				}
 
 				for _, res := range result.(model.Vector) {
+					// MySQL cannot store NaN or infinity. Skip them for every
+					// database to store the same metrics.
+					if value := float64(res.Value); math.IsNaN(value) || math.IsInf(value, 0) {
+						continue
+					}
+
 					entity := getEntity(promQuery, res)
 					if entity == nil {
 						continue
@@ -486,10 +452,6 @@ func (pms *PromMetricSync) Nodes(ctx context.Context, informers sync.Informers) 
 			promQueriesNode,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				nodeName := string(res.Metric["node"])
 				if nodeName == "" {
 					if strings.Contains(string(res.Metric["instance"]), ":") {
@@ -526,7 +488,7 @@ func (pms *PromMetricSync) Nodes(ctx context.Context, informers sync.Informers) 
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricNodeUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -581,7 +543,7 @@ func (pms *PromMetricSync) Pods(ctx context.Context, informers sync.Informers) e
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricPodUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -602,10 +564,6 @@ func (pms *PromMetricSync) Containers(ctx context.Context, informers sync.Inform
 			promQueriesContainer,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				//containerId := sha1.Sum([]byte(res.Metric["namespace"] + "/" + res.Metric["pod"] + "/" + res.Metric["container"]))
 
 				name := ""
@@ -628,7 +586,7 @@ func (pms *PromMetricSync) Containers(ctx context.Context, informers sync.Inform
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricContainerUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()
@@ -649,10 +607,6 @@ func (pms *PromMetricSync) Clusters(ctx context.Context, informers sync.Informer
 			promQueriesCluster,
 			upsertMetrics,
 			func(query PromQuery, res *model.Sample) database.Entity {
-				if res.Value.String() == "NaN" {
-					return nil
-				}
-
 				//clusterId := sha1.Sum([]byte(""))
 
 				name := ""
@@ -675,7 +629,7 @@ func (pms *PromMetricSync) Clusters(ctx context.Context, informers sync.Informer
 	})
 
 	g.Go(func() error {
-		return database.NewUpsert(pms.db, database.WithStatement(pms.promMetricClusterUpsertStmt(), 5)).Stream(ctx, upsertMetrics)
+		return pms.db.UpsertStreamed(ctx, upsertMetrics)
 	})
 
 	return g.Wait()

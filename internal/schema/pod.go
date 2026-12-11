@@ -27,7 +27,7 @@ type Pod struct {
 	Ip                types.String
 	Phase             string
 	IcingaState       IcingaState
-	IcingaStateReason string
+	IcingaStateReason Text
 	CpuLimits         types.Int
 	CpuRequests       types.Int
 	MemoryLimits      types.Int
@@ -60,11 +60,11 @@ type PodCondition struct {
 	kdatabase.EntityStub
 	PodUuid        types.UUID
 	Type           string
-	Status         string
+	Status         ConditionStatus
 	LastProbe      types.UnixMilli
 	LastTransition types.UnixMilli
-	Reason         string
-	Message        string
+	Reason         Text
+	Message        Text
 }
 
 func (p PodCondition) ID() database.ID {
@@ -75,8 +75,8 @@ type PodOwner struct {
 	kdatabase.EntityStub
 	PodUuid            types.UUID
 	OwnerUuid          types.UUID
-	Kind               string
-	Name               string
+	Kind               Text
+	Name               Text
 	Uid                ktypes.UID
 	Controller         types.Bool
 	BlockOwnerDeletion types.Bool
@@ -87,7 +87,7 @@ func (p PodOwner) ID() database.ID {
 }
 
 // ownerRef implements the ownerReference interface.
-func (p PodOwner) ownerRef() (string, string) { return p.Kind, p.Name }
+func (p PodOwner) ownerRef() (string, string) { return string(p.Kind), string(p.Name) }
 
 type PodVolume struct {
 	kdatabase.EntityStub
@@ -141,11 +141,11 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Conditions = append(p.Conditions, PodCondition{
 			PodUuid:        p.Uuid,
 			Type:           string(condition.Type),
-			Status:         string(condition.Status),
+			Status:         ConditionStatus(condition.Status),
 			LastProbe:      types.UnixMilli(condition.LastProbeTime.Time),
 			LastTransition: types.UnixMilli(condition.LastTransitionTime.Time),
-			Reason:         condition.Reason,
-			Message:        condition.Message,
+			Reason:         Text(condition.Reason),
+			Message:        Text(condition.Message),
 		})
 	}
 
@@ -153,7 +153,8 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 	p.InitContainers = NewContainers[InitContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, NewInitContainer)
 	p.SidecarContainers = NewContainers[SidecarContainer](p, pod.Spec.InitContainers, pod.Status.InitContainerStatuses, NewSidecarContainer)
 
-	p.IcingaState, p.IcingaStateReason = p.getIcingaState(pod)
+	icingaState, icingaStateReason := p.getIcingaState(pod)
+	p.IcingaState, p.IcingaStateReason = icingaState, Text(icingaStateReason)
 
 	for _, container := range pod.Spec.Containers {
 		if !container.Resources.Limits.Cpu().IsZero() {
@@ -210,7 +211,7 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 			Uuid:         annotationUuid,
 			ResourceUuid: p.Uuid,
 			Name:         annotationName,
-			Value:        annotationValue,
+			Value:        []byte(annotationValue),
 		})
 	}
 
@@ -225,8 +226,8 @@ func (p *Pod) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		p.Owners = append(p.Owners, PodOwner{
 			PodUuid:            p.Uuid,
 			OwnerUuid:          EnsureUUID(ownerReference.UID),
-			Kind:               strcase.Snake(ownerReference.Kind),
-			Name:               ownerReference.Name,
+			Kind:               Text(strcase.Snake(ownerReference.Kind)),
+			Name:               Text(ownerReference.Name),
 			Uid:                ownerReference.UID,
 			BlockOwnerDeletion: types.MakeBool(blockOwnerDeletion),
 			Controller:         types.MakeBool(controller),
@@ -278,7 +279,7 @@ func (p *Pod) MarshalEvent() *event.Event {
 			"resource":     "pod",
 		},
 		Severity: p.IcingaState.ToSeverity(),
-		Message:  p.IcingaStateReason,
+		Message:  string(p.IcingaStateReason),
 		Incident: types.MakeBool(true),
 		Relations: map[string]any{
 			"object": map[string]any{

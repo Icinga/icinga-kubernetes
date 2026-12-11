@@ -196,7 +196,9 @@ func main() {
 	}
 
 	if _, err := db.ExecContext(
-		ctx, `DELETE FROM "kubernetes_instance" WHERE "cluster_uuid" = ?`, clusterInstance.Uuid,
+		ctx,
+		db.Rebind(`DELETE FROM "kubernetes_instance" WHERE "cluster_uuid" = ?`),
+		clusterInstance.Uuid,
 	); err != nil && sigCtx.Err() == nil {
 		logger.Fatalw("Cannot delete instance", logging.Error(err))
 	}

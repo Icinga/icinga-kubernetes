@@ -44,7 +44,7 @@ func TestDeploymentIcingaState(t *testing.T) {
 			d := NewDeployment().(*Deployment)
 			d.Obtain(deployment, EnsureUUID("cluster-uid"))
 
-			if d.IcingaState != tt.want || d.IcingaStateReason != tt.reason {
+			if d.IcingaState != tt.want || string(d.IcingaStateReason) != tt.reason {
 				t.Errorf("IcingaState = %s (%q), want %s (%q)", d.IcingaState, d.IcingaStateReason, tt.want, tt.reason)
 			}
 		})
@@ -123,7 +123,7 @@ func TestDeploymentIcingaStateConditions(t *testing.T) {
 			d := NewDeployment().(*Deployment)
 			d.Obtain(deployment, EnsureUUID("cluster-uid"))
 
-			if d.IcingaState != tt.want || d.IcingaStateReason != tt.reason {
+			if d.IcingaState != tt.want || string(d.IcingaStateReason) != tt.reason {
 				t.Errorf("IcingaState = %s (%q), want %s (%q)", d.IcingaState, d.IcingaStateReason, tt.want, tt.reason)
 			}
 		})
