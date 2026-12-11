@@ -27,7 +27,7 @@ func TestEndpointSliceReplacesEndpoints(t *testing.T) {
 		t.Run(fmt.Sprintf("%d left", left), func(t *testing.T) {
 			db, mock := newReplaceTestDB(t)
 
-			slice := &EndpointSlice{Meta: Meta{Uuid: newUUID()}}
+			slice := &EndpointSlice{Uuid: newUUID()}
 			for range left {
 				slice.Endpoints = append(slice.Endpoints, Endpoint{Uuid: newUUID(), EndpointSliceUuid: slice.Uuid})
 			}
@@ -49,7 +49,7 @@ func TestIngressReplacesRulesAndBackends(t *testing.T) {
 		t.Run(fmt.Sprintf("%d left", left), func(t *testing.T) {
 			db, mock := newReplaceTestDB(t)
 
-			ingress := &Ingress{Meta: Meta{Uuid: newUUID()}}
+			ingress := &Ingress{Uuid: newUUID()}
 			for range left {
 				rule := IngressRule{Uuid: newUUID(), IngressUuid: ingress.Uuid}
 				ingress.IngressRule = append(ingress.IngressRule, rule)
