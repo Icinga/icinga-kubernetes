@@ -60,7 +60,7 @@ func TestDefaultCleanerBuildStmt(t *testing.T) {
 }
 
 func TestDefaultCleanerCleanupWithCluster(t *testing.T) {
-	db, mock := newTestDB(t)
+	db, mock := NewTestDB(t)
 	clusterUuid := types.MakeUUID(uuid.New())
 
 	mock.ExpectExec(`DELETE FROM "event" WHERE "created" < ? AND "cluster_uuid" = ? LIMIT 5000`).
