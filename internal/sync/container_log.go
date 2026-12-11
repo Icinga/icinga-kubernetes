@@ -121,6 +121,8 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 		// drops over the life of a long-running container would add up until
 		// every reconnect waits maxRetryInterval.
 		var failures uint64
+		// When the failures began, reset along with them for the same reason.
+		failingSince := time.Now()
 
 		// Consecutive errors double the delay up to maxRetryInterval, with jitter
 		// so that the syncs of all containers don't retry in lockstep after an
@@ -143,6 +145,7 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				defer func() {
 					if cls.chunk.LastUpdate > lastUpdate {
 						failures = 0
+						failingSince = time.Now()
 					}
 				}()
 
@@ -176,12 +179,12 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 			retry.Settings{
 				// Called right before the backoff, so the failure is counted
 				// here, and the log shows the attempt the backoff follows.
-				OnRetryableError: func(elapsed time.Duration, _ uint64, err, _ error) {
+				OnRetryableError: func(_ time.Duration, _ uint64, err, _ error) {
 					failures++
 
 					cls.log.Errorw(
 						"Cannot sync container logs. Retrying",
-						zap.Duration("after", elapsed),
+						zap.Duration("after", time.Since(failingSince)),
 						zap.Uint64("attempt", failures),
 						logging.Error(err),
 					)
