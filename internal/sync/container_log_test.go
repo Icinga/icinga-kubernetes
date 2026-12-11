@@ -237,6 +237,21 @@ func TestAddTerminatesLastLine(t *testing.T) {
 	}
 }
 
+// TestAddCountsAddedNewline checks that the newline added to a line without one
+// counts towards the chunk size, so that the line starts a new chunk if it
+// would only fit without it.
+func TestAddCountsAddedNewline(t *testing.T) {
+	const msg = "last"
+	start := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	chunk := &schema.ContainerLog{ChunkStart: types.UnixMilli(start), Size: maxChunkSize - len(msg)}
+	b := &logBuffer{cls: &containerLogSync{chunk: chunk}}
+	b.add(start.Add(time.Second).Format(time.RFC3339Nano) + " " + msg)
+
+	if len(b.completed) != 1 || chunk.Size != len(msg)+1 {
+		t.Errorf("completed chunks = %v, size = %d, want 1 chunk, %d", b.completed, chunk.Size, len(msg)+1)
+	}
+}
+
 // TestAddKeepsLastUpdateAtNewestLine checks that a line older than the one
 // before it is kept, but doesn't move LastUpdate back, as a resume would then
 // add the newer lines again.
