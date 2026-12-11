@@ -28,9 +28,7 @@ const (
 )
 
 func newDeployment(uid ktypes.UID) *appsv1.Deployment {
-	return &appsv1.Deployment{
-		ObjectMeta: kmetav1.ObjectMeta{Namespace: "ns", Name: "name", UID: uid},
-	}
+	return &appsv1.Deployment{Namespace: "ns", Name: "name", UID: uid}
 }
 
 func newTestController() *Controller {
@@ -110,10 +108,8 @@ func TestControllerEventHandlerUpdateChangedUid(t *testing.T) {
 
 func deploymentList(uid ktypes.UID, resourceVersion string) *appsv1.DeploymentList {
 	return &appsv1.DeploymentList{
-		ListMeta: kmetav1.ListMeta{ResourceVersion: resourceVersion},
-		Items: []appsv1.Deployment{
-			{ObjectMeta: kmetav1.ObjectMeta{Namespace: "ns", Name: "api", UID: uid}},
-		},
+		ResourceVersion: resourceVersion,
+		Items:           []appsv1.Deployment{{Namespace: "ns", Name: "api", UID: uid}},
 	}
 }
 
