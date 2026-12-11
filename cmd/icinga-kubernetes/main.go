@@ -299,7 +299,7 @@ func main() {
 	})
 
 	if err := daemon.SyncPrometheusConfig(ctx, db.DB, &cfg.Prometheus, clusterInstance.Uuid); err != nil {
-		logger.Errorw("Cannot sync prometheus config", logging.Error(err))
+		logger.Fatalw("Cannot sync prometheus config", logging.Error(err))
 	}
 
 	if cfg.Prometheus.Url == "" {
@@ -309,7 +309,22 @@ func main() {
 	}
 
 	if cfg.Prometheus.Url != "" {
-		var transport http.RoundTripper = com.NewTransport(cfg.Prometheus.Insecure == "true")
+		var insecure bool
+		if cfg.Prometheus.TlsOptions.Insecure != nil {
+			insecure = *cfg.Prometheus.TlsOptions.Insecure
+		}
+
+		t := com.NewTransport(insecure)
+
+		tlsConfig, err := cfg.Prometheus.TlsOptions.MakeConfig("")
+		if err != nil {
+			logger.Fatalw("Cannot create Prometheus TLS options", logging.Error(err))
+		}
+		if tlsConfig != nil {
+			t.TLSClientConfig = tlsConfig
+		}
+
+		var transport http.RoundTripper = t
 
 		if cfg.Prometheus.Username != "" {
 			transport = com.NewBasicAuthTransport(transport, cfg.Prometheus.Username, cfg.Prometheus.Password)

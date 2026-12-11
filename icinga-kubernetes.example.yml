@@ -113,7 +113,21 @@ data:
       # Prometheus server URL.
     #  url: http://localhost:9090
 
-      # Whether to skip the TLS certificate verification. Either 'true' or 'false'.
+      # Whether to use ca, cert and key for the https connection. Either true or false. Requires an https URL.
+    #  tls: false
+
+      # CA certificate to verify the Prometheus server certificate, as a path to a PEM file or as PEM-encoded content.
+      # If not set, the system's CA certificates are used. Requires tls.
+    #  ca: /etc/icinga-kubernetes/prometheus-ca.crt
+
+      # TLS client certificate, as a path to a PEM file or as PEM-encoded content. Requires key and tls.
+    #  cert: /etc/icinga-kubernetes/prometheus.crt
+
+      # Private key of the TLS client certificate, as a path to a PEM file or as PEM-encoded content.
+      # Requires cert and tls.
+    #  key: /etc/icinga-kubernetes/prometheus.key
+
+      # Whether to skip the TLS certificate verification. Either true or false.
     #  insecure: false
 
       # Username to authenticate against Prometheus. If set, password must be set too.
