@@ -171,16 +171,18 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				return !kerrors.IsNotFound(err)
 			},
 			func(uint64) time.Duration {
-				failures++
-
 				return retryBackoff(failures)
 			},
 			retry.Settings{
-				OnRetryableError: func(elapsed time.Duration, attempt uint64, err, _ error) {
+				// Called right before the backoff, so the failure is counted
+				// here, and the log shows the attempt the backoff follows.
+				OnRetryableError: func(elapsed time.Duration, _ uint64, err, _ error) {
+					failures++
+
 					cls.log.Errorw(
 						"Cannot sync container logs. Retrying",
 						zap.Duration("after", elapsed),
-						zap.Uint64("attempt", attempt),
+						zap.Uint64("attempt", failures),
 						logging.Error(err),
 					)
 				},
