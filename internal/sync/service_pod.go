@@ -204,6 +204,9 @@ func (s *ServicePodSync) Run(ctx context.Context) error {
 func replaceServicePods(
 	ctx context.Context, db *kdatabase.DB, column string, id types.UUID, servicePods []schema.ServicePod,
 ) error {
+	// ReplaceRows takes the table and the foreign key of the rows to replace
+	// from a relation, so build one for the column this call deletes by.
+	// Entities() converts the links into the rows to write.
 	rel := kdatabase.HasMany(servicePods, kdatabase.WithForeignKey(column))
 	stmt, placeholders := db.BuildInsertStmt(schema.ServicePod{})
 
