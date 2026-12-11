@@ -4,15 +4,6 @@
 
 ![Icinga for Kubernetes](res/icinga-kubernetes-installation.png)
 
-## Using Helm
-
-For deploying Icinga for Kubernetes and its dependencies within a Kubernetes
-cluster, the recommended approach is to use our
-[Helm charts](https://github.com/Icinga/helm-charts/tree/main/charts/icinga-stack)
-to deploy a ready-to-use Icinga stack.
-
-## Alternative Installation Methods
-
 Though any of the Icinga for Kubernetes components can run either inside or
 outside Kubernetes clusters, including the database, common setup approaches
 include the following:
@@ -23,13 +14,13 @@ include the following:
   requiring configuration for an external service to connect to the database
   outside the cluster.
 
-### Setting up the Database
+## Setting up the Database
 
 A MySQL (≥8.0) or MariaDB (≥10.11) database is required to run Icinga for Kubernetes.
 Please follow the steps, which guide you through setting up the database and user,
 and importing the schema.
 
-#### Setting up a MySQL or MariaDB Database
+### Setting up a MySQL or MariaDB Database
 
 Set up a MySQL database for Icinga for Kubernetes:
 
@@ -42,18 +33,17 @@ GRANT ALL ON kubernetes.* TO 'kubernetes'@'localhost';
 Icinga for Kubernetes automatically imports the schema on first start and also
 applies schema migrations if required.
 
-### Running Within Kubernetes
+## Running Within Kubernetes
 
-Instead of using Helm charts, you can deploy Icinga for Kubernetes using the
-[sample configuration](../icinga-kubernetes.example.yml).
+You can deploy Icinga for Kubernetes using the [sample configuration](../icinga-kubernetes.example.yml).
 First, create a local copy and adjust the database credentials as needed,
 and modify the connection configuration if necessary.
 The sample configuration provides an overview of general settings,
 and all available settings are detailed under [Configuration](03-Configuration.md).
 
-### Running Out-of-Cluster
+## Running Out-of-Cluster
 
-#### Installing via Package
+### Installing via Package
 
 To install Icinga for Kubernetes outside a Kubernetes cluster, it is recommended
 to use prebuilt packages available for all supported platforms from our official
@@ -61,7 +51,7 @@ release [repository](https://packages.icinga.com). Follow the steps provided for
 your target operating system to set up the repository and install
 Icinga for Kubernetes via the `icinga-kubernetes` package.
 
-##### Configuring Icinga for Kubernetes
+#### Configuring Icinga for Kubernetes
 
 Icinga for Kubernetes installs its configuration file to
 `/etc/icinga-kubernetes/config.yml`, pre-populating most of the settings for a
@@ -87,7 +77,7 @@ parameters to connect to your Kubernetes cluster, such as the `KUBECONFIG`
 variable pointing to your kubeconfig file. More about the `default.env` file can
 be found under [Configuration](03-Configuration.md#default-environment).
 
-##### Configuring multiple Instances of Icinga for Kubernetes for Multi-Cluster Support
+#### Configuring multiple Instances of Icinga for Kubernetes for Multi-Cluster Support
 
 If you're planning to monitor multiple Kubernetes clusters, you can add
 additional environment files.
@@ -137,7 +127,7 @@ You can also explicitly define which environment files should be used to start
 service instances. For this, you can adjust the `/etc/default/icinga-kubernetes`
 file. More about this can be found under [Configuration](03-Configuration.md#service-configuration).
 
-##### Running Icinga for Kubernetes
+#### Running Icinga for Kubernetes
 
 After configuring, please run the following command to enable and start all
 configured Icinga for Kubernetes service instances:
@@ -146,7 +136,7 @@ configured Icinga for Kubernetes service instances:
 systemctl enable --now icinga-kubernetes
 ```
 
-##### Stopping Icinga for Kubernetes
+#### Stopping Icinga for Kubernetes
 
 The following command will stop all running Icinga for Kubernetes service instances:
 
@@ -154,7 +144,7 @@ The following command will stop all running Icinga for Kubernetes service instan
 systemctl stop icinga-kubernetes
 ```
 
-#### Using a Container
+### Using a Container
 
 Before running Icinga for Kubernetes, create a local `config.yml` using
 [the sample configuration](../config.example.yml), adjust the database
@@ -169,24 +159,24 @@ runtime of your choice, e.g. Docker:
 ```bash
 export KUBECONFIG=$HOME/.kube/config
 export ICINGA_KUBERNETES_CONFIG=./config.yml
-docker run --rm -v $ICINGA_KUBERNETES_CONFIG:/config.yml -v $KUBECONFIG:/.kube/config icinga/icinga-kubernetes
+docker run --rm --user "$(id -u):$(id -g)" -v $ICINGA_KUBERNETES_CONFIG:/config.yml -v $KUBECONFIG:/.kube/config -e KUBECONFIG=/.kube/config icinga/icinga-kubernetes
 ```
 
-#### From Source
+### From Source
 
-##### Using `go install`
+#### Using `go install`
 
 You can build and install `icinga-kubernetes` as follows:
 
 ```bash
-go install github.com/icinga/icinga-kubernetes@latest
+go install github.com/icinga/icinga-kubernetes/cmd/icinga-kubernetes@latest
 ```
 
 This should place the `icinga-kubernetes` binary in your configured `$GOBIN`
 path which defaults to `$GOPATH/bin` or `$HOME/go/bin` if the `GOPATH`
 environment variable is not set.
 
-##### Build from Source
+#### Build from Source
 
 Download or clone the source and run the following command from the source's root directory.
 
@@ -194,7 +184,7 @@ Download or clone the source and run the following command from the source's roo
 go build -o icinga-kubernetes cmd/icinga-kubernetes/main.go
 ```
 
-##### Configuring Icinga for Kubernetes
+#### Configuring Icinga for Kubernetes
 
 Before running Icinga for Kubernetes, create a local `config.yml` using
 [the sample configuration](../config.example.yml), adjust the database credentials
@@ -202,19 +192,19 @@ and, if necessary, the connection configuration. The configuration file explains
 general settings. All available settings can be found under
 [Configuration](03-Configuration.md).
 
-##### Running Icinga for Kubernetes
+#### Running Icinga for Kubernetes
 
 With locally accessible [kubeconfig](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/)
 and `config.yml` files, `icinga-kubernetes` can be executed by running:
 
 ```bash
-icinga-kubernetes -config /path/to/config.yml
+icinga-kubernetes --config /path/to/config.yml
 ```
 
-### Kubernetes Access Control Requirements
+## Kubernetes Access Control Requirements
 
-Icinga for Kubernetes requires the following read-only permissions on all
-resources within a Kubernetes cluster:
+By default, Icinga for Kubernetes requires the following read-only permissions
+on all resources within a Kubernetes cluster:
 
 * **get**: Allows to retrieve details of resources.
 * **list**: Allows to list all instances of resources.
@@ -238,12 +228,16 @@ rules:
 A complete example of the Kubernetes RBAC configuration is included in the
 [sample configuration](../icinga-kubernetes.example.yml). As a result, you don't
 need to manually configure access when deploying Icinga for Kubernetes using the
-sample configuration or our [Helm charts](https://github.com/Icinga/helm-charts/tree/main/charts/icinga-stack).
+sample configuration.
+
+If the namespace filter sets `include`, these permissions can be limited to the
+included namespaces as described under
+[Namespace Filtering](03-Configuration.md#permissions).
 
 **When running Icinga for Kubernetes outside of a Kubernetes cluster,
 it is required to connect as a user with the necessary permissions.**
 
-### Installing Icinga for Kubernetes Web
+## Installing Icinga for Kubernetes Web
 
 With Icinga for Kubernetes and the database fully set up, you have completed the
 instructions here and can proceed to

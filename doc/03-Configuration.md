@@ -10,19 +10,20 @@ synchronizes monitoring data. This is also the database used in
 [Icinga for Kubernetes Web](https://icinga.com/docs/icinga-kubernetes-web)
 to view and work with the data.
 
-| Option   | Description                                                       |
-|----------|-------------------------------------------------------------------|
-| type     | **Optional.** Only `mysql` is supported yet which is the default. |
-| host     | **Required.** Database host or absolute Unix socket path.         |
-| port     | **Optional.** Database port. By default, the MySQL port.          |
-| database | **Required.** Database name.                                      |
-| user     | **Required.** Database username.                                  |
-| password | **Optional.** Database password.                                  |
-| tls      | **Optional.** Whether to use TLS.                                 |
-| cert     | **Optional.** Path to TLS client certificate.                     |
-| key      | **Optional.** Path to TLS private key.                            |
-| ca       | **Optional.** Path to TLS CA certificate.                         |
-| insecure | **Optional.** Whether not to verify the peer.                     |
+| Option        | Description                                                                                        |
+|---------------|----------------------------------------------------------------------------------------------------|
+| type          | **Optional.** Only `mysql` is supported yet which is the default.                                  |
+| host          | **Required.** Database host or absolute Unix socket path.                                          |
+| port          | **Optional.** Database port. By default, the MySQL port.                                           |
+| database      | **Required.** Database name.                                                                       |
+| user          | **Required.** Database username.                                                                   |
+| password      | **Optional.** Database password. Mutually exclusive with `password_file`.                          |
+| password_file | **Optional.** Path to a file containing the database password. Mutually exclusive with `password`. |
+| tls           | **Optional.** Whether to use TLS.                                                                  |
+| cert          | **Optional.** Path to TLS client certificate.                                                      |
+| key           | **Optional.** Path to TLS private key.                                                             |
+| ca            | **Optional.** Path to TLS CA certificate.                                                          |
+| insecure      | **Optional.** Whether not to verify the peer.                                                      |
 
 ## Logging Configuration
 
@@ -73,17 +74,17 @@ Which authentication options are required depends on the scheme of `url`:
   the operating system user, so `username`, `password` and `password_file` must
   not be set.
 
-| Option         | Description                                                                                                                                   |
-|----------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| url            | **Optional.** Icinga Notifications API URL, e.g. `http://localhost:5680` or `unix:///path/to/socket`. If not set, notifications are disabled. |
-| icingaweb2_url | **Optional.** Absolute base URL of Icinga Web 2, e.g. `https://example.com/icingaweb2`. Used to build the object URLs sent with each event.   |
-| username       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                           |
-| password       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `password_file`.  |
-| password_file  | **Optional.** Path to a file containing the password. Mutually exclusive with `password`.                                                     |
-| ca             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                        |
-| cert           | **Optional.** Path to a TLS client certificate for `https`. Requires `key`.                                                                   |
-| key            | **Optional.** Path to the TLS client private key for `https`. Requires `cert`.                                                                |
-| insecure       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                              |
+| Option         | Description                                                                                                                                                                                                                                                  |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| url            | **Optional.** Icinga Notifications API URL, e.g. `http://localhost:5680` or `unix:///path/to/socket`. If not set, it is taken from the database. If it is not set there either, notifications are disabled.                                                  |
+| icingaweb2_url | **Optional.** Absolute base URL of Icinga Web 2, e.g. `https://example.com/icingaweb2`. Used to build the object URLs sent with each event. If not set, it is taken from the database. If it is not set there either, events are sent without an object URL. |
+| username       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                                                                                                                          |
+| password       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `password_file`.                                                                                                                 |
+| password_file  | **Optional.** Path to a file containing the password. Mutually exclusive with `password`.                                                                                                                                                                    |
+| ca             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                                                                                                                       |
+| cert           | **Optional.** Path to a TLS client certificate for `https`. Requires `key`.                                                                                                                                                                                  |
+| key            | **Optional.** Path to the TLS client private key for `https`. Requires `cert`.                                                                                                                                                                               |
+| insecure       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                                                                                                                             |
 
 ## Prometheus Configuration
 
@@ -95,9 +96,17 @@ username or password is set, both must be set. Basic authentication and token
 authentication are mutually exclusive. If token authentication is used, only one
 of `token` or `token_file` may be set.
 
+If `url` is not set, the configuration stored in the database (e.g. set via
+Icinga for Kubernetes Web) is used, if any. Without a URL there either,
+Icinga for Kubernetes looks for a service labeled
+`app.kubernetes.io/name=prometheus` in the `monitoring` namespace. Running
+inside the cluster, it uses the first such service of type `ClusterIP`.
+Otherwise, it uses the first one of type `NodePort` on the host of the
+Kubernetes API server.
+
 | Option     | Description                                                                                                                                                                                                                                                                                             |
 |------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| url        | **Optional.** Prometheus server URL. If not set, metric synchronization is disabled.                                                                                                                                                                                                                    |
+| url        | **Optional.** Prometheus server URL. If not set, it is taken from the database or auto-detected. If neither yields one, metric synchronization is disabled.                                                                                                                                             |
 | insecure   | **Optional.** Skip the TLS/SSL certificate verification. Can be set to 'true' or 'false'. If not set, defaults to 'false'.                                                                                                                                                                              |
 | username   | **Optional.** Prometheus username.                                                                                                                                                                                                                                                                      |
 | password   | **Optional.** Prometheus password.                                                                                                                                                                                                                                                                      |
@@ -112,14 +121,15 @@ The configurations set by environment variables override the ones set by YAML.
 
 ## Database Configuration
 
-| Env               | Description                                                       |
-|-------------------|-------------------------------------------------------------------|
-| DATABASE_TYPE     | **Optional.** Only `mysql` is supported yet which is the default. |
-| DATABASE_HOST     | **Required.** Database host or absolute Unix socket path.         |
-| DATABASE_PORT     | **Optional.** Database port. By default, the MySQL port.          |
-| DATABASE_DATABASE | **Required.** Database name.                                      |
-| DATABASE_USER     | **Required.** Database username.                                  |
-| DATABASE_PASSWORD | **Optional.** Database password.                                  |
+| Env                    | Description                                                                                                 |
+|------------------------|-------------------------------------------------------------------------------------------------------------|
+| DATABASE_TYPE          | **Optional.** Only `mysql` is supported yet which is the default.                                           |
+| DATABASE_HOST          | **Required.** Database host or absolute Unix socket path.                                                   |
+| DATABASE_PORT          | **Optional.** Database port. By default, the MySQL port.                                                    |
+| DATABASE_DATABASE      | **Required.** Database name.                                                                                |
+| DATABASE_USER          | **Required.** Database username.                                                                            |
+| DATABASE_PASSWORD      | **Optional.** Database password. Mutually exclusive with `DATABASE_PASSWORD_FILE`.                          |
+| DATABASE_PASSWORD_FILE | **Optional.** Path to a file containing the database password. Mutually exclusive with `DATABASE_PASSWORD`. |
 
 ## Logging Configuration
 
@@ -147,23 +157,23 @@ The configurations set by environment variables override the ones set by YAML.
 
 ## Icinga Notifications Configuration <a id="icinga-notifications-env-vars"></a>
 
-| Env                          | Description                                                                                                                                                 |
-|------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| NOTIFICATIONS_URL            | **Optional.** Icinga Notifications API URL. If not set, notifications are disabled. See [Notifications Configuration](#icinga-notifications-configuration). |
-| NOTIFICATIONS_ICINGAWEB2_URL | **Optional.** Absolute base URL of Icinga Web 2. If not set, events are sent without an object URL.                                                         |
-| NOTIFICATIONS_USERNAME       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                         |
-| NOTIFICATIONS_PASSWORD       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `NOTIFICATIONS_PASSWORD_FILE`.  |
-| NOTIFICATIONS_PASSWORD_FILE  | **Optional.** Path to a file containing the password. Mutually exclusive with `NOTIFICATIONS_PASSWORD`.                                                     |
-| NOTIFICATIONS_CA             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                      |
-| NOTIFICATIONS_CERT           | **Optional.** Path to a TLS client certificate for `https`. Requires `NOTIFICATIONS_KEY`.                                                                   |
-| NOTIFICATIONS_KEY            | **Optional.** Path to the TLS client private key for `https`. Requires `NOTIFICATIONS_CERT`.                                                                |
-| NOTIFICATIONS_INSECURE       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                            |
+| Env                          | Description                                                                                                                                                                                                               |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| NOTIFICATIONS_URL            | **Optional.** Icinga Notifications API URL. If not set, it is taken from the database. If it is not set there either, notifications are disabled. See [Notifications Configuration](#icinga-notifications-configuration). |
+| NOTIFICATIONS_ICINGAWEB2_URL | **Optional.** Absolute base URL of Icinga Web 2. If not set, it is taken from the database. If it is not set there either, events are sent without an object URL.                                                         |
+| NOTIFICATIONS_USERNAME       | **Optional.** Username for authenticating the Icinga for Kubernetes source in Icinga Notifications.                                                                                                                       |
+| NOTIFICATIONS_PASSWORD       | **Optional.** Password for authenticating the Icinga for Kubernetes source in Icinga Notifications. Mutually exclusive with `NOTIFICATIONS_PASSWORD_FILE`.                                                                |
+| NOTIFICATIONS_PASSWORD_FILE  | **Optional.** Path to a file containing the password. Mutually exclusive with `NOTIFICATIONS_PASSWORD`.                                                                                                                   |
+| NOTIFICATIONS_CA             | **Optional.** Path to a CA certificate used to verify the Icinga Notifications API server certificate.                                                                                                                    |
+| NOTIFICATIONS_CERT           | **Optional.** Path to a TLS client certificate for `https`. Requires `NOTIFICATIONS_KEY`.                                                                                                                                 |
+| NOTIFICATIONS_KEY            | **Optional.** Path to the TLS client private key for `https`. Requires `NOTIFICATIONS_CERT`.                                                                                                                              |
+| NOTIFICATIONS_INSECURE       | **Optional.** Skip verification of the server certificate. Can be set to `true` or `false`. Defaults to `false`.                                                                                                          |
 
 ## Prometheus Configuration
 
 | Env                   | Description                                                                                                                                                                                                                                                                                             |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| PROMETHEUS_URL        | **Optional.** Prometheus server URL. If not set, metric synchronization is disabled.                                                                                                                                                                                                                    |
+| PROMETHEUS_URL        | **Optional.** Prometheus server URL. If not set, it is taken from the database or auto-detected. If neither yields one, metric synchronization is disabled.                                                                                                                                             |
 | PROMETHEUS_INSECURE   | **Optional.** Skip the TLS/SSL certificate verification. Can be set to 'true' or 'false'. If not set, defaults to 'false'.                                                                                                                                                                              |
 | PROMETHEUS_USERNAME   | **Optional.** Prometheus username.                                                                                                                                                                                                                                                                      |
 | PROMETHEUS_PASSWORD   | **Optional.** Prometheus password.                                                                                                                                                                                                                                                                      |
@@ -191,10 +201,11 @@ The same setting as an environment variable:
 ICINGA_FOR_KUBERNETES_LOGGING_OPTIONS="database:debug,prometheus:error"
 ```
 
-The component names are `config-maps`, `cron-jobs`, `daemon-sets`, `database`,
-`deployments`, `endpoints`, `events`, `ingresses`, `jobs`, `namespaces`,
-`nodes`, `notifications`, `persistent-volumes`, `pods`, `prometheus`, `pvcs`,
-`replica-sets`, `secrets`, `services` and `stateful-sets`.
+The component names are `cluster-removal`, `config-maps`, `containers`,
+`cron-jobs`, `daemon-sets`, `database`, `deployments`, `endpoints`, `events`,
+`ingresses`, `jobs`, `namespaces`, `nodes`, `notifications`,
+`persistent-volumes`, `pods`, `prometheus`, `pvcs`, `replica-sets`, `secrets`,
+`service-pods`, `services` and `stateful-sets`.
 
 ## Kubernetes Client Logging
 
@@ -340,6 +351,20 @@ and needs read access to it, as in the example deployment.
 * Grant list and watch together. If a resource may be listed but not watched,
   Icinga for Kubernetes lists it again about once a minute and writes all of
   its objects to the database each time.
+
+## Cluster Name
+
+Icinga for Kubernetes Web shows each cluster by its name. Set it with the
+`--cluster-name` command line flag or the `ICINGA_FOR_KUBERNETES_CLUSTER_NAME`
+environment variable, not in the configuration file. The flag takes precedence
+over the environment variable. If neither is set, the cluster has no name.
+
+```bash
+icinga-kubernetes --cluster-name "Production"
+```
+
+For systemd instances, the cluster name defaults to the environment file's name,
+see [Managing Instances with Environment Files](#managing-instances-with-environment-files).
 
 ## Multi-Cluster Support using systemd Instantiated Services
 
