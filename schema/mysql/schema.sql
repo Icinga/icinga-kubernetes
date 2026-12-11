@@ -306,7 +306,7 @@ CREATE TABLE event (
   yaml mediumblob DEFAULT NULL,
   created bigint unsigned NOT NULL,
   PRIMARY KEY (uuid),
-  INDEX idx_event_created (created) COMMENT 'Filter for deleting old events'
+  INDEX idx_event_created (cluster_uuid, created) COMMENT 'Filter for deleting old events'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 

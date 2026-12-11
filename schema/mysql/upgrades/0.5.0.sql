@@ -176,5 +176,9 @@ ALTER TABLE stateful_set
     ADD COLUMN deleted bigint unsigned NULL DEFAULT NULL,
     ADD INDEX idx_stateful_set_deleted (cluster_uuid, deleted) COMMENT 'Filter for purging soft-deleted stateful sets';
 
+ALTER TABLE event
+    DROP INDEX idx_event_created,
+    ADD INDEX idx_event_created (cluster_uuid, created) COMMENT 'Filter for deleting old events';
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);
