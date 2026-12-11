@@ -12,7 +12,6 @@ import (
 	"github.com/icinga/icinga-go-library/com"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
-	"github.com/icinga/icinga-go-library/periodic"
 	"github.com/icinga/icinga-go-library/retry"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/multiplex"
@@ -467,18 +466,13 @@ func (db *DB) replaceRelationsStreamed(
 		stmt         string
 		placeholders int
 		rows         com.Counter
-		logTask      periodic.Stopper
 	}
 	upserts := make(map[string]*upsert, len(relations))
-	defer func() {
-		for _, u := range upserts {
-			u.logTask.Stop()
-		}
-	}()
 	for table, rel := range relations {
 		u := &upsert{}
 		u.stmt, u.placeholders = db.BuildUpsertStmt(rel.NewEntity())
-		u.logTask = db.Log(ctx, u.stmt, &u.rows)
+		//goland:noinspection GoDeferInLoop
+		defer db.Log(ctx, u.stmt, &u.rows).Stop()
 		upserts[table] = u
 	}
 
