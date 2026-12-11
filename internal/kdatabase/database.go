@@ -427,15 +427,15 @@ type replacement struct {
 }
 
 // batchReplacements splits replacements into batches of at most maxRows rows.
-// An entity is never split, so a larger one gets its own batch. Entities
-// without rows never start a batch of their own.
+// An entity is never split, so a larger one fills a batch on its own. Entities
+// without rows add nothing to a batch, so they always join the open one.
 func batchReplacements(replacements []replacement, maxRows int) [][]replacement {
 	var batches [][]replacement
 	var batch []replacement
 	rows := 0
 	for _, r := range replacements {
 		n := len(r.rows)
-		if len(batch) > 0 && n > 0 && rows+n > maxRows {
+		if rows > 0 && n > 0 && rows+n > maxRows {
 			batches = append(batches, batch)
 			batch, rows = nil, 0
 		}

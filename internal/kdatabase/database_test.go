@@ -180,6 +180,7 @@ func TestBatchReplacements(t *testing.T) {
 		{"over the limit", []int{2, 3}, 4, [][]int{{0}, {1}}},
 		{"entity over the limit alone", []int{1, 5, 1}, 4, [][]int{{0}, {1}, {2}}},
 		{"entity without rows joins a full batch", []int{5, 0}, 4, [][]int{{0, 1}}},
+		{"entity without rows does not end up alone", []int{0, 5}, 4, [][]int{{0, 1}}},
 		{"entities without rows share a batch", []int{0, 0, 0}, 4, [][]int{{0, 1, 2}}},
 	}
 
