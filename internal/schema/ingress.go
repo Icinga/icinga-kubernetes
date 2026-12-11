@@ -106,15 +106,17 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 		}
 		if ingress.Spec.DefaultBackend.Resource != nil {
 			resourceUuid := NewUUID(i.Uuid, ingress.Spec.DefaultBackend.Resource.Kind+ingress.Spec.DefaultBackend.Resource.Name)
+			var apiGroup types.String
 			if ingress.Spec.DefaultBackend.Resource.APIGroup != nil {
-				i.IngressBackendResource = append(i.IngressBackendResource, IngressBackendResource{
-					ResourceUuid: resourceUuid,
-					IngressUuid:  i.Uuid,
-					ApiGroup:     types.MakeString(*ingress.Spec.DefaultBackend.Resource.APIGroup),
-					Kind:         ingress.Spec.DefaultBackend.Resource.Kind,
-					Name:         ingress.Spec.DefaultBackend.Resource.Name,
-				})
+				apiGroup = types.MakeString(*ingress.Spec.DefaultBackend.Resource.APIGroup, types.TransformEmptyStringToNull)
 			}
+			i.IngressBackendResource = append(i.IngressBackendResource, IngressBackendResource{
+				ResourceUuid: resourceUuid,
+				IngressUuid:  i.Uuid,
+				ApiGroup:     apiGroup,
+				Kind:         ingress.Spec.DefaultBackend.Resource.Kind,
+				Name:         ingress.Spec.DefaultBackend.Resource.Name,
+			})
 		}
 	}
 
@@ -150,7 +152,7 @@ func (i *Ingress) Obtain(k8s kmetav1.Object, clusterUuid types.UUID) {
 				resourceUuid := NewUUID(ingressRuleUuid, ruleValue.Backend.Resource.Name)
 				var apiGroup types.String
 				if ruleValue.Backend.Resource.APIGroup != nil {
-					apiGroup = types.MakeString(*ruleValue.Backend.Resource.APIGroup)
+					apiGroup = types.MakeString(*ruleValue.Backend.Resource.APIGroup, types.TransformEmptyStringToNull)
 				}
 				i.IngressBackendResource = append(i.IngressBackendResource, IngressBackendResource{
 					ResourceUuid:    resourceUuid,
