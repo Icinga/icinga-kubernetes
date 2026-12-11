@@ -33,11 +33,6 @@ func SyncContainers(
 	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset, logger *logging.Logger,
 	cfg ContainerLogsConfig, upsertPods <-chan database.Entity, deletePods <-chan any,
 ) {
-	type containerFingerprint struct {
-		Uuid    types.UUID
-		PodUuid types.UUID
-	}
-
 	if cfg.Enable {
 		// Seal all open container logs in the database
 		err := make(chan error, 1)
@@ -49,10 +44,6 @@ func SyncContainers(
 	g.Go(func() error {
 		syncsCtx, cancelSyncs := context.WithCancel(ctx)
 		defer cancelSyncs()
-
-		query := db.BuildSelectStmt(&schema.Container{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
-			` UNION ALL ` + db.BuildSelectStmt(&schema.InitContainer{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid` +
-			` UNION ALL ` + db.BuildSelectStmt(&schema.SidecarContainer{}, containerFingerprint{}) + ` WHERE "pod_uuid"=:pod_uuid`
 
 		// Sweep every minute. This way a pod lasts at most a minute longer than DeletedPodIdsTTL.
 		sweep := time.NewTicker(time.Minute)
@@ -68,7 +59,7 @@ func SyncContainers(
 						delete(deletedPodIds, id)
 					}
 				}
-			case podUuid, ok := <-deletePods:
+			case id, ok := <-deletePods:
 				if !ok {
 					return nil
 				}
@@ -78,34 +69,19 @@ func SyncContainers(
 					break
 				}
 
-				meta := &containerFingerprint{PodUuid: podUuid.(types.UUID)}
-				if _, ok := deletedPodIds[meta.PodUuid.String()]; ok {
+				podUuid := id.(types.UUID)
+				if _, ok := deletedPodIds[podUuid.String()]; ok {
 					// The controller deletes a pod once for each of its events
 					// still queued after the pod is gone, so the same pod ID
 					// may arrive here more than once.
 					break
 				}
-				deletedPodIds[meta.PodUuid.String()] = time.Now()
+				deletedPodIds[podUuid.String()] = time.Now()
 
-				entities, errs := db.YieldAll(ctx, func() database.Entity { return &schema.Container{} }, query, meta)
-				com.ErrgroupReceive(g, errs)
-
-				g.Go(func() error {
-					for {
-						select {
-						case <-ctx.Done():
-							return ctx.Err()
-						case e, ok := <-entities:
-							if !ok {
-								return nil
-							}
-
-							container := e.(*schema.Container)
-
-							stopContainerLogSync(container.Uuid)
-						}
-					}
-				})
+				// The syncs are looked up in memory rather than by the pod's
+				// containers in the database, whose rows may not have been
+				// written yet.
+				stopPodContainerLogSyncs(podUuid)
 			case e, ok := <-upsertPods:
 				if !ok {
 					return nil

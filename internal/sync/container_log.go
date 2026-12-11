@@ -61,6 +61,9 @@ func (c *ContainerLogsConfig) Validate() error {
 
 // containerLogSync syncs the logs of a single container to the database.
 type containerLogSync struct {
+	// podUuid is the UUID of the container's pod. Unlike chunk, which the sync
+	// modifies, it never changes, so it can be read under containerLogSyncsMu.
+	podUuid   types.UUID
 	chunk     *schema.ContainerLog
 	clientset *kubernetes.Clientset
 	db        *kdatabase.DB
@@ -598,17 +601,34 @@ func stopContainerLogSync(containerUuid types.UUID) {
 	defer containerLogSyncsMu.Unlock()
 
 	if cls, ok := containerLogSyncs[containerUuid]; ok {
-		// A running sync stays in the map until run has exited and removed it,
-		// so that a new sync of the container gets it as prev and waits for it
-		// instead of writing to the same chunks concurrently. A finished sync
-		// has already exited and kept itself in the map, so remove it here.
-		if cls.finished {
-			delete(containerLogSyncs, containerUuid)
-		}
-
-		cls.stopped = true
-		cls.cancel()
+		cls.stop(containerUuid)
 	}
+}
+
+// stopPodContainerLogSyncs cancels the log syncs of all containers of the given pod.
+func stopPodContainerLogSyncs(podUuid types.UUID) {
+	containerLogSyncsMu.Lock()
+	defer containerLogSyncsMu.Unlock()
+
+	for containerUuid, cls := range containerLogSyncs {
+		if cls.podUuid == podUuid {
+			cls.stop(containerUuid)
+		}
+	}
+}
+
+// stop cancels the sync of the given container. containerLogSyncsMu must be held.
+func (cls *containerLogSync) stop(containerUuid types.UUID) {
+	// A running sync stays in the map until run has exited and removed it,
+	// so that a new sync of the container gets it as prev and waits for it
+	// instead of writing to the same chunks concurrently. A finished sync
+	// has already exited and kept itself in the map, so remove it here.
+	if cls.finished {
+		delete(containerLogSyncs, containerUuid)
+	}
+
+	cls.stopped = true
+	cls.cancel()
 }
 
 // reuseContainerLogSync returns the container's current sync and whether it
@@ -669,6 +689,7 @@ func scheduleContainerLogSync(
 
 	syncCtx, cancel := context.WithCancel(ctx)
 	cls := &containerLogSync{
+		podUuid:   container.PodUuid,
 		chunk:     containerLog,
 		clientset: clientset,
 		db:        db,

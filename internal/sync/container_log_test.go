@@ -487,6 +487,32 @@ func TestStopContainerLogSync(t *testing.T) {
 	}
 }
 
+// TestStopPodContainerLogSyncs checks that deleting a pod stops the running and
+// finished syncs of its containers, but not those of other pods.
+func TestStopPodContainerLogSyncs(t *testing.T) {
+	pod := types.UUID{UUID: [16]byte{1}}
+	running, runningCtx := newTestLogSync(t, types.UUID{UUID: [16]byte{2}}, false)
+	running.podUuid = pod
+	finished, _ := newTestLogSync(t, types.UUID{UUID: [16]byte{3}}, true)
+	finished.podUuid = pod
+	other, otherCtx := newTestLogSync(t, types.UUID{UUID: [16]byte{4}}, false)
+	other.podUuid = types.UUID{UUID: [16]byte{5}}
+
+	stopPodContainerLogSyncs(pod)
+
+	containerLogSyncsMu.Lock()
+	defer containerLogSyncsMu.Unlock()
+	if !running.stopped || runningCtx.Err() == nil {
+		t.Error("running sync of the pod is not stopped")
+	}
+	if _, ok := containerLogSyncs[finished.chunk.ContainerUuid]; !finished.stopped || ok {
+		t.Error("finished sync of the pod is not stopped and removed")
+	}
+	if other.stopped || otherCtx.Err() != nil {
+		t.Error("sync of another pod is stopped")
+	}
+}
+
 // TestScheduleContainerLogSync checks how a pod upsert changes the running or
 // finished sync of a container, without starting a new one.
 func TestScheduleContainerLogSync(t *testing.T) {
