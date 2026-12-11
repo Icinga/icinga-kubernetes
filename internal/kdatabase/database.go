@@ -238,13 +238,16 @@ func (db *DB) DeleteStreamedCascading(
 // UpsertStreamedCascading upserts entities and, recursively, the entities of
 // their relations. All tables are upserted concurrently and in no particular
 // order, each with a statement built from its first entity, so a stream must
-// carry a single type.
+// carry a single type. Empty streams are skipped.
 //
 // onSuccess receives only the entities from entities.
 func (db *DB) UpsertStreamedCascading(
 	ctx context.Context, entities <-chan database.Entity, onSuccess ...database.OnSuccess[database.Entity],
 ) error {
 	first, forward, err := com.CopyFirst(ctx, entities)
+	if errors.Is(err, com.ErrEmptyStream) {
+		return nil
+	}
 	if err != nil {
 		return errors.Wrap(err, "cannot copy first entity")
 	}
