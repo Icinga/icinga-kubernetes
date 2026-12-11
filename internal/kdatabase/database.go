@@ -427,16 +427,16 @@ type replacement struct {
 	rows []database.Entity
 }
 
-// batchReplacements splits replacements into batches of at most maxIds
-// entities and maxRows rows. An entity is never split, so a larger one gets
-// its own batch. Entities without rows only count towards maxIds.
-func batchReplacements(replacements []replacement, maxIds, maxRows int) [][]replacement {
+// batchReplacements splits replacements into batches of at most maxRows rows.
+// An entity is never split, so a larger one gets its own batch. Entities
+// without rows never start a batch of their own.
+func batchReplacements(replacements []replacement, maxRows int) [][]replacement {
 	var batches [][]replacement
 	var batch []replacement
 	rows := 0
 	for _, r := range replacements {
 		n := len(r.rows)
-		if len(batch) > 0 && (len(batch) >= maxIds || (n > 0 && rows+n > maxRows)) {
+		if len(batch) > 0 && n > 0 && rows+n > maxRows {
 			batches = append(batches, batch)
 			batch, rows = nil, 0
 		}
@@ -517,10 +517,9 @@ func (db *DB) replaceRelationsStreamed(
 
 		for table, rel := range relations {
 			u := upserts[table]
-			batches := batchReplacements(
-				replacements[table], db.Options.MaxPlaceholdersPerStatement, db.Options.MaxRowsPerTransaction,
-			)
-			for _, batch := range batches {
+			// A bulk holds at most MaxPlaceholdersPerStatement entities, which
+			// also limits the ids of a batch, so only the rows are limited here.
+			for _, batch := range batchReplacements(replacements[table], db.Options.MaxRowsPerTransaction) {
 				ids := make([]any, 0, len(batch))
 				var rows []database.Entity
 				for _, r := range batch {

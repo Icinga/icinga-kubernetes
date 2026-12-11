@@ -172,17 +172,15 @@ func TestBatchReplacements(t *testing.T) {
 	tests := []struct {
 		name    string
 		rows    []int // rows of each entity
-		maxIds  int
 		maxRows int
 		want    [][]int // indexes of the entities in each batch
 	}{
-		{"none", nil, 10, 4, nil},
-		{"exactly at the limit", []int{2, 2}, 10, 4, [][]int{{0, 1}}},
-		{"over the limit", []int{2, 3}, 10, 4, [][]int{{0}, {1}}},
-		{"entity over the limit alone", []int{1, 5, 1}, 10, 4, [][]int{{0}, {1}, {2}}},
-		{"entity without rows joins a full batch", []int{5, 0}, 10, 4, [][]int{{0, 1}}},
-		{"entities without rows", []int{0, 0, 0}, 2, 4, [][]int{{0, 1}, {2}}},
-		{"id limit", []int{1, 1, 1}, 2, 4, [][]int{{0, 1}, {2}}},
+		{"none", nil, 4, nil},
+		{"exactly at the limit", []int{2, 2}, 4, [][]int{{0, 1}}},
+		{"over the limit", []int{2, 3}, 4, [][]int{{0}, {1}}},
+		{"entity over the limit alone", []int{1, 5, 1}, 4, [][]int{{0}, {1}, {2}}},
+		{"entity without rows joins a full batch", []int{5, 0}, 4, [][]int{{0, 1}}},
+		{"entities without rows share a batch", []int{0, 0, 0}, 4, [][]int{{0, 1, 2}}},
 	}
 
 	for _, tt := range tests {
@@ -201,7 +199,7 @@ func TestBatchReplacements(t *testing.T) {
 			}
 
 			var got [][]int
-			for _, batch := range batchReplacements(replacements, tt.maxIds, tt.maxRows) {
+			for _, batch := range batchReplacements(replacements, tt.maxRows) {
 				var indexes []int
 				for _, r := range batch {
 					indexes = append(indexes, index[r.id.String()])
