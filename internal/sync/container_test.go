@@ -24,7 +24,6 @@ import (
 func TestSyncContainersIgnoresLateUpsertOfDeletedPod(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec(`UPDATE "container_log" SET`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`SELECT .* FROM "container"`).WillReturnRows(sqlmock.NewRows([]string{"uuid", "pod_uuid"}))
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("Unexpected request %s for the logs of a deleted pod", r.URL.Path)
