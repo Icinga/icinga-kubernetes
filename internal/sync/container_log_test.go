@@ -210,6 +210,33 @@ func TestAddKeepsLinesWithSameTimestamp(t *testing.T) {
 	}
 }
 
+// TestAddTerminatesLastLine checks that a line without a trailing newline, such
+// as the last line of a stream, gets one, so that it doesn't merge with the next
+// line, and that the newline still fits into the chunk.
+func TestAddTerminatesLastLine(t *testing.T) {
+	long := strings.Repeat("x", maxChunkSize)
+
+	tests := []struct {
+		name string
+		msg  string
+		want string
+	}{
+		{"short", "last", "last\n"},
+		{"oversized", long, long[:maxChunkSize-1] + "\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := &logBuffer{cls: &containerLogSync{chunk: &schema.ContainerLog{}}}
+			b.add("2026-11-11T10:00:00.1Z " + tt.msg)
+
+			if got := b.logs.String(); got != tt.want {
+				t.Errorf("buffered logs = %.20q... (%d bytes), want %.20q... (%d bytes)", got, len(got), tt.want, len(tt.want))
+			}
+		})
+	}
+}
+
 // TestAddKeepsLastUpdateAtNewestLine checks that a line older than the one
 // before it is kept, but doesn't move LastUpdate back, as a resume would then
 // add the newer lines again.
