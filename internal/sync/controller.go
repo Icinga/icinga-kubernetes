@@ -359,9 +359,9 @@ func (c *Controller) eventHandler(queue workqueue.TypedRateLimitingInterface[KCh
 		},
 		UpdateFunc: func(oldObj, obj any) {
 			// A resource deleted and recreated under the same name may be reported as
-			// an update, e.g. after a relist. Its update queues an upsert, but the
-			// delete for the old UID is queued first, so the stale rows of the old
-			// resource do not stay in the database.
+			// an update, e.g. after a relist. Queue a delete for the old UID as
+			// well, as no other event would delete the old resource. The two
+			// changes have different UUIDs, so their order does not matter.
 			if uidChanged(oldObj, obj) {
 				if err := c.enqueue(queue, KChangeDelete, oldObj, cache.MetaNamespaceKeyFunc); err != nil {
 					c.log.Errorw("Cannot enqueue change", zap.String("type", string(KChangeDelete)), logging.Error(err))

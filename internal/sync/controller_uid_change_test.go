@@ -61,6 +61,28 @@ func drain(queue workqueue.TypedRateLimitingInterface[KChange]) []KChange {
 	return changes
 }
 
+// sameChanges reports whether got and want hold the same changes, in any order.
+func sameChanges(got, want []KChange) bool {
+	if len(got) != len(want) {
+		return false
+	}
+
+	counts := make(map[KChange]int, len(got))
+	for _, change := range got {
+		counts[change]++
+	}
+
+	for _, change := range want {
+		if counts[change] == 0 {
+			return false
+		}
+
+		counts[change]--
+	}
+
+	return true
+}
+
 func TestControllerEventHandlerUpdateSameUid(t *testing.T) {
 	queue := newTestQueue(t)
 
@@ -81,7 +103,7 @@ func TestControllerEventHandlerUpdateChangedUid(t *testing.T) {
 		NewKChange(KChangeDelete, schema.EnsureUUID(oldUid), "ns/name"),
 		NewKChange(KChangeUpsert, schema.EnsureUUID(newUid), "ns/name"),
 	}
-	if got := drain(queue); !slices.Equal(got, want) {
+	if got := drain(queue); !sameChanges(got, want) {
 		t.Fatalf("expected %+v, got %+v", want, got)
 	}
 }
@@ -169,7 +191,7 @@ func TestInformerRelistDeliversUidChangeAsUpdate(t *testing.T) {
 		NewKChange(KChangeDelete, schema.EnsureUUID(oldUid), "ns/api"), // relist: old UID is gone
 		NewKChange(KChangeUpsert, schema.EnsureUUID(newUid), "ns/api"), // relist: new UID
 	}
-	if !slices.Equal(got, want) {
+	if !sameChanges(got, want) {
 		t.Fatalf("expected %+v, got %+v", want, got)
 	}
 }
