@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -59,26 +61,17 @@ func drain(queue workqueue.TypedRateLimitingInterface[KChange]) []KChange {
 	return changes
 }
 
-// sameChanges reports whether got and want hold the same changes, in any order.
-func sameChanges(got, want []KChange) bool {
-	if len(got) != len(want) {
-		return false
-	}
+// sorted sorts changes in place by all fields and returns it.
+func sorted(changes []KChange) []KChange {
+	slices.SortFunc(changes, func(a, b KChange) int {
+		return cmp.Or(
+			cmp.Compare(a.changeType, b.changeType),
+			bytes.Compare(a.uuid.UUID[:], b.uuid.UUID[:]),
+			cmp.Compare(a.kkey, b.kkey),
+		)
+	})
 
-	counts := make(map[KChange]int, len(got))
-	for _, change := range got {
-		counts[change]++
-	}
-
-	for _, change := range want {
-		if counts[change] == 0 {
-			return false
-		}
-
-		counts[change]--
-	}
-
-	return true
+	return changes
 }
 
 func TestControllerEventHandlerUpdateSameUid(t *testing.T) {
@@ -101,7 +94,7 @@ func TestControllerEventHandlerUpdateChangedUid(t *testing.T) {
 		NewKChange(KChangeDelete, schema.EnsureUUID(oldUid), "ns/name"),
 		NewKChange(KChangeUpsert, schema.EnsureUUID(newUid), "ns/name"),
 	}
-	if got := drain(queue); !sameChanges(got, want) {
+	if got := drain(queue); !slices.Equal(sorted(got), sorted(want)) {
 		t.Fatalf("expected %+v, got %+v", want, got)
 	}
 }
@@ -187,7 +180,7 @@ func TestInformerRelistDeliversUidChangeAsUpdate(t *testing.T) {
 		NewKChange(KChangeDelete, schema.EnsureUUID(oldUid), "ns/api"), // relist: old UID is gone
 		NewKChange(KChangeUpsert, schema.EnsureUUID(newUid), "ns/api"), // relist: new UID
 	}
-	if !sameChanges(got, want) {
+	if !slices.Equal(sorted(got), sorted(want)) {
 		t.Fatalf("expected %+v, got %+v", want, got)
 	}
 }
