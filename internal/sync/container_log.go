@@ -115,9 +115,10 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 
 	for {
 		var final bool
-		// Failed attempts since logs were last written. Counted here instead
-		// of using the attempt of WithBackoff, so that a stream which wrote
-		// logs before it broke resets the backoff. Otherwise, separate stream
+		// Failed attempts since logs were last written or a stream was last
+		// open for longer than maxRetryInterval. Counted here instead of using
+		// the attempt of WithBackoff, so that a stream which worked before it
+		// broke resets the backoff. Otherwise, separate stream
 		// drops over the life of a long-running container would add up until
 		// every reconnect waits maxRetryInterval.
 		var failures uint64
@@ -142,8 +143,12 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				// A failed write restores the chunk to the last successful
 				// one, so LastUpdate has only advanced if logs were written.
 				lastUpdate := cls.chunk.LastUpdate
+				// A stream that was open for longer than the longest backoff
+				// worked as well, even if its container logged nothing.
+				var following time.Time
 				defer func() {
-					if cls.chunk.LastUpdate > lastUpdate {
+					if cls.chunk.LastUpdate > lastUpdate ||
+						(!following.IsZero() && time.Since(following) > maxRetryInterval) {
 						failures = 0
 						failingSince = time.Now()
 					}
@@ -166,6 +171,8 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				// The stream ends when the container terminates or the
 				// connection drops, and is then reopened after the last read
 				// log line.
+				following = time.Now()
+
 				return cls.followContainerLogs(ctx)
 			},
 			func(err error) bool {
