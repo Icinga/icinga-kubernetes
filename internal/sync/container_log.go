@@ -500,6 +500,11 @@ func (b *logBuffer) add(line string) {
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
+	// The last line of a stream may lack its newline, and would then merge with
+	// the next line added to the chunk.
+	if !strings.HasSuffix(msg, "\n") {
+		msg += "\n"
+	}
 	if len(msg) > maxChunkSize {
 		msg = truncateLine(msg, maxChunkSize-1) + "\n"
 	}
