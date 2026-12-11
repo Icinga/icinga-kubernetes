@@ -1,9 +1,12 @@
 package schema
 
 import (
+	"maps"
+	"regexp"
 	"testing"
 
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
+	k8schema "github.com/icinga/icinga-kubernetes/schema"
 )
 
 // TestRelationsForeignKeys checks for every kind that its labels, annotations,
@@ -72,5 +75,142 @@ func TestRelationsForeignKeys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// replaced pins, per kind, the relations that are replaced on upsert, by the
+// table of the relation and its foreign key. Shared, metric and service_pod
+// tables must not be replaced this way.
+//
+// Keep it in sync with the kinds synced in cmd/icinga-kubernetes/main.go.
+var replaced = map[string]struct {
+	entity kdatabase.HasRelations
+	rows   map[string]string
+}{
+	"ConfigMap": {&ConfigMap{}, resourceRows},
+	"CronJob":   {&CronJob{}, resourceRows},
+	"DaemonSet": {&DaemonSet{}, withResourceRows(map[string]string{
+		"daemon_set_condition": "daemon_set_uuid",
+		"daemon_set_owner":     "daemon_set_uuid",
+	})},
+	"Deployment": {&Deployment{}, withResourceRows(map[string]string{
+		"deployment_condition": "deployment_uuid",
+		"deployment_owner":     "deployment_uuid",
+	})},
+	"EndpointSlice": {&EndpointSlice{}, map[string]string{
+		"endpoint":            "endpoint_slice_uuid",
+		"endpoint_target_ref": "endpoint_slice_uuid",
+		"label":               "resource_uuid",
+	}},
+	"Ingress": {&Ingress{}, withResourceRows(map[string]string{
+		"ingress_tls":              "ingress_uuid",
+		"ingress_backend_service":  "ingress_uuid",
+		"ingress_backend_resource": "ingress_uuid",
+		"ingress_rule":             "ingress_uuid",
+	})},
+	"Job": {&Job{}, withResourceRows(map[string]string{
+		"job_condition": "job_uuid",
+		"job_owner":     "job_uuid",
+	})},
+	"Namespace": {&Namespace{}, withResourceRows(map[string]string{"namespace_condition": "namespace_uuid"})},
+	"Node": {&Node{}, withResourceRows(map[string]string{
+		"node_condition": "node_uuid",
+		"node_volume":    "node_uuid",
+	})},
+	"PersistentVolume": {&PersistentVolume{}, withResourceRows(map[string]string{
+		"persistent_volume_claim_ref": "persistent_volume_uuid",
+	})},
+	"Pod": {&Pod{}, withResourceRows(map[string]string{
+		"pod_condition": "pod_uuid",
+		"pod_owner":     "pod_uuid",
+		"pod_pvc":       "pod_uuid",
+		"pod_volume":    "pod_uuid",
+	})},
+	"Pvc": {&Pvc{}, withResourceRows(map[string]string{"pvc_condition": "pvc_uuid"})},
+	"ReplicaSet": {&ReplicaSet{}, withResourceRows(map[string]string{
+		"replica_set_condition": "replica_set_uuid",
+		"replica_set_owner":     "replica_set_uuid",
+	})},
+	"Secret": {&Secret{}, resourceRows},
+	"Service": {&Service{}, withResourceRows(map[string]string{
+		"service_condition": "service_uuid",
+		"service_port":      "service_uuid",
+		"service_selector":  "service_uuid",
+	})},
+	"StatefulSet": {&StatefulSet{}, withResourceRows(map[string]string{
+		"stateful_set_condition": "stateful_set_uuid",
+		"stateful_set_owner":     "stateful_set_uuid",
+	})},
+}
+
+// resourceRows are the replaced labels and annotations that most kinds have.
+var resourceRows = map[string]string{"label": "resource_uuid", "annotation": "resource_uuid"}
+
+// withResourceRows returns m plus resourceRows.
+func withResourceRows(m map[string]string) map[string]string {
+	out := maps.Clone(m)
+	maps.Copy(out, resourceRows)
+
+	return out
+}
+
+func TestRelationsReplaceOnUpsert(t *testing.T) {
+	for name, tt := range replaced {
+		t.Run(name, func(t *testing.T) {
+			got := make(map[string]string)
+			for _, r := range tt.entity.Relations() {
+				if r.ReplaceOnUpsert() {
+					got[r.TableName()] = r.ForeignKey()
+				}
+			}
+
+			if !maps.Equal(got, tt.rows) {
+				t.Errorf("got replaced relations %v, want %v", got, tt.rows)
+			}
+		})
+	}
+}
+
+// TestForeignKeysAreIndexed checks that every foreign key that a replacement
+// deletes by starts an index, so it does not scan a whole table.
+func TestForeignKeysAreIndexed(t *testing.T) {
+	ddl, err := k8schema.MySQLSchemaDir.ReadFile("mysql/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tables := regexp.MustCompile(`(?ms)^CREATE TABLE (\w+) \((.*?)^\) ENGINE`).FindAllStringSubmatch(string(ddl), -1)
+	keys := regexp.MustCompile(`(?m)^\s*(?:PRIMARY KEY|(?:UNIQUE )?(?:INDEX|KEY) \w+) \((\w+)`)
+
+	// The columns that lead an index, by table.
+	leading := make(map[string]map[string]bool, len(tables))
+	for _, table := range tables {
+		leading[table[1]] = map[string]bool{}
+		for _, key := range keys.FindAllStringSubmatch(table[2], -1) {
+			leading[table[1]][key[1]] = true
+		}
+	}
+
+	entities := map[string]kdatabase.HasRelations{
+		"Container":        &Container{},
+		"InitContainer":    &InitContainer{},
+		"SidecarContainer": &SidecarContainer{},
+	}
+	for name, tt := range replaced {
+		entities[name] = tt.entity
+	}
+
+	for name, entity := range entities {
+		for _, r := range entity.Relations() {
+			if !r.ReplaceOnUpsert() {
+				continue
+			}
+
+			if _, ok := leading[r.TableName()]; !ok {
+				t.Errorf("%s: table %q is not in schema.sql", name, r.TableName())
+			} else if !leading[r.TableName()][r.ForeignKey()] {
+				t.Errorf("%s: no index of %q starts with %q", name, r.TableName(), r.ForeignKey())
+			}
+		}
 	}
 }

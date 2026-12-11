@@ -255,7 +255,8 @@ CREATE TABLE endpoint (
   port int unsigned NOT NULL,
   port_name varchar(253) COLLATE utf8mb4_unicode_ci NOT NULL,
   app_protocol varchar(253) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (uuid)
+  PRIMARY KEY (uuid),
+  INDEX idx_endpoint_endpoint_slice_uuid (endpoint_slice_uuid) COMMENT 'Filter for endpoints of an endpoint slice'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE endpoint_slice (
@@ -331,7 +332,8 @@ CREATE TABLE ingress_backend_resource (
   api_group varchar(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
   kind varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   name varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (resource_uuid, ingress_uuid)
+  PRIMARY KEY (resource_uuid, ingress_uuid),
+  INDEX idx_ingress_backend_resource_ingress_uuid (ingress_uuid) COMMENT 'Filter for resource backends of an ingress'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE ingress_backend_service (
@@ -341,7 +343,8 @@ CREATE TABLE ingress_backend_service (
   service_name varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
   service_port_name varchar(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
   service_port_number int unsigned NULL DEFAULT NULL,
-  PRIMARY KEY (service_uuid, ingress_uuid)
+  PRIMARY KEY (service_uuid, ingress_uuid),
+  INDEX idx_ingress_backend_service_ingress_uuid (ingress_uuid) COMMENT 'Filter for service backends of an ingress'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE ingress_rule (
@@ -351,7 +354,8 @@ CREATE TABLE ingress_rule (
   host varchar(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
   path varchar(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
   path_type enum('Exact', 'Prefix', 'ImplementationSpecific') COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (uuid)
+  PRIMARY KEY (uuid),
+  INDEX idx_ingress_rule_ingress_uuid (ingress_uuid) COMMENT 'Filter for rules of an ingress'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE ingress_tls (
