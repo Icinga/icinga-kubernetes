@@ -488,6 +488,11 @@ func (b *logBuffer) write(ctx context.Context) error {
 // add adds a timestamped log line to the current chunk, starting a new one if necessary.
 func (b *logBuffer) add(line string) {
 	rawTs, msg, _ := strings.Cut(line, " ")
+	// The last line of a stream may lack its newline, and would then merge with
+	// the next line added to the chunk.
+	if !strings.HasSuffix(msg, "\n") {
+		msg += "\n"
+	}
 	ts, err := time.Parse(time.RFC3339Nano, rawTs)
 	if err != nil {
 		return
@@ -524,11 +529,6 @@ func (b *logBuffer) add(line string) {
 		b.cls.chunk.Sealed = types.MakeBool(false)
 	}
 
-	// The last line of a stream may lack its newline, and would then merge with
-	// the next line added to the chunk.
-	if !strings.HasSuffix(msg, "\n") {
-		msg += "\n"
-	}
 	if len(msg) > maxChunkSize {
 		msg = truncateLine(msg, maxChunkSize-1) + "\n"
 	}
