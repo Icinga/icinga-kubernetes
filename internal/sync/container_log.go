@@ -585,6 +585,29 @@ func stopContainerLogSync(containerUuid types.UUID) {
 	}
 }
 
+// reuseContainerLogSync returns the container's current sync and whether it
+// takes care of the container in its current state, in which case its final
+// flag is updated under the lock, see run. A stopped sync may still be running
+// until it has exited, and a finished sync is only kept until its container
+// runs again. If it is not reused, the returned sync, if any, is to be passed
+// to the new sync as prev.
+func reuseContainerLogSync(containerUuid types.UUID, terminated bool) (*containerLogSync, bool) {
+	containerLogSyncsMu.Lock()
+	defer containerLogSyncsMu.Unlock()
+
+	s, exists := containerLogSyncs[containerUuid]
+	if exists && !s.stopped && (terminated || !s.finished) {
+		// A container that runs again after it terminated has more logs to
+		// sync. Set under the lock, so that run either sees the change before
+		// it finishes or has already finished, see run.
+		s.final.Store(terminated)
+
+		return s, true
+	}
+
+	return s, false
+}
+
 // scheduleContainerLogSync starts a log sync for the given container if it has
 // started and has none yet, and stops its sync if it hasn't started. Once the
 // container has terminated, its sync reads the remaining logs and then exits.
@@ -604,21 +627,7 @@ func scheduleContainerLogSync(
 		return
 	}
 
-	containerLogSyncsMu.Lock()
-	s, exists := containerLogSyncs[container.Uuid]
-	// syncRunning is set if s takes care of the container in its current
-	// state, so that no new sync is needed. A stopped sync may still be running
-	// until it has exited, and a finished sync is only kept until its container
-	// runs again.
-	syncRunning := exists && !s.stopped && (terminated || !s.finished)
-	if syncRunning {
-		// A container that runs again after it terminated has more logs to
-		// sync. Set under the lock, so that run either sees the change before
-		// it finishes or has already finished, see run.
-		s.final.Store(terminated)
-	}
-	containerLogSyncsMu.Unlock()
-
+	s, syncRunning := reuseContainerLogSync(container.Uuid, terminated)
 	if syncRunning {
 		return
 	}
