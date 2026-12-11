@@ -244,51 +244,22 @@ func (db *DB) DeleteStreamedCascading(
 func (db *DB) UpsertStreamedCascading(
 	ctx context.Context, entities <-chan database.Entity, onSuccess ...database.OnSuccess[database.Entity],
 ) error {
-	var first database.Entity
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case entity, ok := <-entities:
-		if !ok {
-			return ctx.Err()
-		}
-		first = entity
+	first, forward, err := com.CopyFirst(ctx, entities)
+	if errors.Is(err, com.ErrEmptyStream) {
+		return nil
 	}
-
-	g, ctx := errgroup.WithContext(ctx)
-	forward := make(chan database.Entity, 1)
-	forward <- first
-	g.Go(func() error {
-		defer close(forward)
-
-		for {
-			select {
-			case entity, ok := <-entities:
-				if !ok {
-					return nil
-				}
-				select {
-				case forward <- entity:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-	})
+	if err != nil {
+		return errors.Wrap(err, "cannot copy first entity")
+	}
 
 	forwardOnSuccess := withoutNil(onSuccess)
 
 	relations, ok := first.(HasRelations)
 	if !ok {
-		g.Go(func() error {
-			return db.UpsertStreamed(ctx, forward, forwardOnSuccess...)
-		})
-
-		return g.Wait()
+		return db.UpsertStreamed(ctx, forward, forwardOnSuccess...)
 	}
 
+	g, ctx := errgroup.WithContext(ctx)
 	streams := make(map[string]chan database.Entity, len(relations.Relations()))
 	for _, rel := range relations.Relations() {
 		// Relations to the same table share its stream,
