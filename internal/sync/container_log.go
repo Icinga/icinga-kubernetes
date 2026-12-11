@@ -108,8 +108,16 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 		}
 	}
 
+	retryBackoff := backoff.NewExponentialWithJitter(logWriteInterval, maxRetryInterval)
+
 	for {
 		var final bool
+		// Failed attempts since logs were last written. Counted here instead
+		// of using the attempt of WithBackoff, so that a stream which wrote
+		// logs before it broke resets the backoff. Otherwise, separate stream
+		// drops over the life of a long-running container would add up until
+		// every reconnect waits maxRetryInterval.
+		var failures uint64
 
 		// Consecutive errors double the delay up to maxRetryInterval, with jitter
 		// so that the syncs of all containers don't retry in lockstep after an
@@ -125,6 +133,15 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				if err := cls.resume(ctx); err != nil {
 					return err
 				}
+
+				// A failed write restores the chunk to the last successful
+				// one, so LastUpdate has only advanced if logs were written.
+				lastUpdate := cls.chunk.LastUpdate
+				defer func() {
+					if cls.chunk.LastUpdate > lastUpdate {
+						failures = 0
+					}
+				}()
 
 				// A sync that started after the container terminated has read
 				// all of its logs. The flag is read before the stream is opened,
@@ -150,7 +167,11 @@ func (cls *containerLogSync) run(ctx context.Context, prev *containerLogSync) er
 				// stopped anyway.
 				return !kerrors.IsNotFound(err)
 			},
-			backoff.NewExponentialWithJitter(logWriteInterval, maxRetryInterval),
+			func(uint64) time.Duration {
+				failures++
+
+				return retryBackoff(failures)
+			},
 			retry.Settings{
 				OnRetryableError: func(elapsed time.Duration, attempt uint64, err, _ error) {
 					cls.log.Errorw(
