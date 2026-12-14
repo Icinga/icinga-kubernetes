@@ -110,7 +110,9 @@ type PodPvc struct {
 }
 
 func (p PodPvc) ID() database.ID {
-	return compoundId{id: p.PodUuid.String() + p.VolumeName + p.ClaimName}
+	// Both names vary in length, so separate them with a character neither can
+	// hold. Otherwise two different rows can have the same ID.
+	return compoundId{id: p.PodUuid.String() + p.VolumeName + "/" + p.ClaimName}
 }
 
 func NewPodFactory(clientset *kubernetes.Clientset) *PodFactory {

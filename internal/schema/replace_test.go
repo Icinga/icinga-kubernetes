@@ -96,6 +96,29 @@ func TestIngressReplacesTlsOncePerKey(t *testing.T) {
 	upsertCascading(t, db, mock, ingress)
 }
 
+// TestPodReplacesPvcsWithSimilarNames checks that two PVC rows of a pod are
+// both written, even if their volume and claim names read the same when joined.
+func TestPodReplacesPvcsWithSimilarNames(t *testing.T) {
+	db, mock := newReplaceTestDB(t)
+
+	pod := &Pod{}
+	pod.Uuid = newUUID()
+	pod.Pvcs = []PodPvc{
+		{PodUuid: pod.Uuid, VolumeName: "app", ClaimName: "logsdata"},
+		{PodUuid: pod.Uuid, VolumeName: "applogs", ClaimName: "data"},
+	}
+
+	expectUpsert(mock, "pod", 1)
+	expectReplace(mock, pod.Uuid, "pod_pvc", "pod_uuid", 2)
+	expectReplace(mock, pod.Uuid, "pod_condition", "pod_uuid", 0)
+	expectReplace(mock, pod.Uuid, "pod_owner", "pod_uuid", 0)
+	expectReplace(mock, pod.Uuid, "pod_volume", "pod_uuid", 0)
+	expectReplace(mock, pod.Uuid, "label", "resource_uuid", 0)
+	expectReplace(mock, pod.Uuid, "annotation", "resource_uuid", 0)
+
+	upsertCascading(t, db, mock, pod)
+}
+
 // newReplaceTestDB returns a MySQL DB mocked by the returned sqlmock, which
 // expects statements in any order. It lives here, as kdatabase's own test
 // helpers can't import the schema types.
