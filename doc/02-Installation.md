@@ -31,7 +31,7 @@ CREATE USER 'kubernetes'@'localhost' IDENTIFIED BY 'CHANGEME';
 GRANT ALL ON kubernetes.* TO 'kubernetes'@'localhost';
 ```
 
-#### Setting up a PostgreSQL Database
+### Setting up a PostgreSQL Database
 
 PostgreSQL must be version 18 or newer and built with ICU support. The daemon refuses
 to start with an older server. The schema uses an ICU collation to compare and sort text
