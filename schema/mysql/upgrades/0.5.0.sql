@@ -220,5 +220,36 @@ ALTER TABLE replica_set
 ALTER TABLE stateful_set
     MODIFY COLUMN icinga_state enum('pending', 'ok', 'warning', 'critical', 'unknown') COLLATE utf8mb4_unicode_ci NOT NULL;
 
+-- Container logs are stored in time chunks. Each existing row becomes the only
+-- chunk of its container, starting at its last update.
+ALTER TABLE container_log
+    ADD COLUMN chunk_start bigint NOT NULL DEFAULT 0 AFTER pod_uuid,
+    MODIFY COLUMN logs mediumtext NOT NULL;
+
+UPDATE container_log SET chunk_start = last_update;
+
+ALTER TABLE container_log
+    ALTER COLUMN chunk_start DROP DEFAULT,
+    DROP PRIMARY KEY,
+    ADD PRIMARY KEY (container_uuid, chunk_start);
+
+-- Complete container log chunks are compressed and sealed. The existing chunks
+-- stay open and are sealed on the next startup.
+ALTER TABLE container_log
+    MODIFY COLUMN logs mediumblob NOT NULL,
+    ADD COLUMN size int unsigned NOT NULL DEFAULT 0 AFTER logs,
+    ADD COLUMN sealed enum('y', 'n') NOT NULL DEFAULT 'n' AFTER size,
+    ADD INDEX idx_container_log_last_update (last_update) COMMENT 'Filter for deleting old container logs';
+
+UPDATE container_log SET size = LENGTH(logs);
+
+ALTER TABLE container_log
+    ALTER COLUMN size DROP DEFAULT,
+    ALTER COLUMN sealed DROP DEFAULT;
+
+-- The last update of a container log chunk is now the timestamp of its last
+-- log line in nanoseconds instead of milliseconds.
+UPDATE container_log SET last_update = last_update * 1000000;
+
 INSERT INTO kubernetes_schema (version, timestamp, success, reason)
     VALUES ('v0.5.0', UNIX_TIMESTAMP() * 1000, 'y', NULL);

@@ -91,6 +91,14 @@ Icinga for Kubernetes Web. To enable this feature, set up the source in
 Icinga for Kubernetes Web or
 [configure the Icinga Notifications API URL](03-Configuration.md#icinga-notifications-configuration).
 
+### Container Logs
+
+Icinga for Kubernetes synchronizes the logs of all started containers to the
+database so that they can be viewed in the UI. Container logs are kept for one
+hour only. This feature is enabled by default and can be
+[disabled](03-Configuration.md#container-logs-configuration) if you do not need
+container logs or want to reduce the load on the Kubernetes API and the database.
+
 ## Installation
 
 To install Icinga for Kubernetes see [Installation](02-Installation.md).

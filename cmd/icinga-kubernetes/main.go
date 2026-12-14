@@ -402,7 +402,16 @@ func main() {
 		}
 		multiplexWg.Done()
 
-		schema.SyncContainers(ctx, db, g, containerPodUpserts, containerPodDeletes, logs.GetChildLogger("containers"))
+		sync.SyncContainers(
+			ctx,
+			db,
+			g,
+			clientset,
+			logs.GetChildLogger("container-logs"),
+			cfg.ContainerLogs,
+			containerPodUpserts,
+			containerPodDeletes,
+		)
 
 		f := schema.NewPodFactory(clientset)
 		c := sync.NewController(db, factory.Pods(), logs.GetChildLogger("pods"), f.New)
@@ -566,6 +575,20 @@ func main() {
 			PK:     []string{"container_uuid", "timestamp", "category", "name"},
 			Column: "timestamp",
 		})
+	})
+
+	g.Go(func() error {
+		return cleanup.PeriodicCleanup(
+			ctx,
+			&kdatabase.DefaultCleaner{
+				Table:  "container_log",
+				PK:     []string{"container_uuid", "chunk_start"},
+				Column: "last_update",
+				Unit:   time.Nanosecond,
+			},
+			kdatabase.WithInterval(time.Minute),
+			kdatabase.WithRetention(sync.ContainerLogRetention),
+		)
 	})
 
 	// Every kind synced without WithNoDelete() is soft-deleted, so it

@@ -1,0 +1,117 @@
+package sync
+
+import (
+	"context"
+	"time"
+
+	"github.com/icinga/icinga-go-library/com"
+	"github.com/icinga/icinga-go-library/database"
+	"github.com/icinga/icinga-go-library/logging"
+	"github.com/icinga/icinga-go-library/types"
+	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
+	"github.com/icinga/icinga-kubernetes/internal/schema"
+	"golang.org/x/sync/errgroup"
+	"k8s.io/client-go/kubernetes"
+)
+
+// deletedPodIds maps the IDs of deleted pods to when SyncContainers
+// processed their deletion. Only the SyncContainers loop accesses it.
+var deletedPodIds = make(map[string]time.Time)
+
+// DeletedPodIdsTTL is how long SyncContainers remembers a deleted pod. Late
+// upserts trail the deletion by the time a pending upsert batch takes to
+// reach the database, so this leaves a wide margin while keeping the memory
+// bounded by the pods deleted within that time.
+const DeletedPodIdsTTL = 10 * time.Minute
+
+// SyncContainers consumes from the `upsertPods` and `deletePods` chans
+// concurrently and starts a sync for each of the containers (drawn from
+// `upsertPods`) that streams the container logs to the database. When pods are
+// deleted, matching log syncs are stopped. Their container rows stay until the
+// soft-deleted pod is purged.
+func SyncContainers(
+	ctx context.Context, db *kdatabase.DB, g *errgroup.Group, clientset *kubernetes.Clientset, logger *logging.Logger,
+	cfg ContainerLogsConfig, upsertPods <-chan database.Entity, deletePods <-chan any,
+) {
+	if cfg.Enable {
+		// Seal all open container logs in the database
+		err := make(chan error, 1)
+		err <- warmupContainerLogs(ctx, db)
+		close(err)
+		com.ErrgroupReceive(g, err)
+	}
+
+	g.Go(func() error {
+		syncsCtx, cancelSyncs := context.WithCancel(ctx)
+		defer cancelSyncs()
+
+		// Sweep every minute. This way a pod lasts at most a minute longer than DeletedPodIdsTTL.
+		sweep := time.NewTicker(time.Minute)
+		defer sweep.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case now := <-sweep.C:
+				for id, deleted := range deletedPodIds {
+					if now.Sub(deleted) > DeletedPodIdsTTL {
+						delete(deletedPodIds, id)
+					}
+				}
+			case id, ok := <-deletePods:
+				if !ok {
+					return nil
+				}
+
+				if !cfg.Enable {
+					// No log syncs to stop, so only drain the channel
+					break
+				}
+
+				podUuid := id.(types.UUID)
+				if _, ok := deletedPodIds[podUuid.String()]; ok {
+					// The controller deletes a pod once for each of its events
+					// still queued after the pod is gone, so the same pod ID
+					// may arrive here more than once.
+					break
+				}
+				deletedPodIds[podUuid.String()] = time.Now()
+
+				// The syncs are looked up in memory rather than by the pod's
+				// containers in the database, whose rows may not have been
+				// written yet.
+				stopPodContainerLogSyncs(podUuid)
+			case e, ok := <-upsertPods:
+				if !ok {
+					return nil
+				}
+
+				pod := e.(*schema.Pod)
+
+				// A late upsert may finish after logical deletion. Ignore it so
+				// that log collection does not restart for the deleted pod.
+				if _, ok := deletedPodIds[pod.Uuid.String()]; ok {
+					continue
+				}
+
+				if !cfg.Enable {
+					// Only drain the channel
+					break
+				}
+
+				for _, container := range pod.Containers {
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
+				}
+
+				for _, container := range pod.SidecarContainers {
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
+				}
+
+				for _, container := range pod.InitContainers {
+					scheduleContainerLogSync(syncsCtx, g, db, clientset, logger, pod, container.ContainerCommon)
+				}
+			}
+		}
+	})
+}
