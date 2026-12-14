@@ -177,11 +177,17 @@ CREATE TABLE container_device (
 CREATE TABLE container_log (
   container_uuid bytea16 NOT NULL,
   pod_uuid bytea16 NOT NULL,
-  logs text COLLATE "C" NOT NULL,
+  chunk_start bigint NOT NULL,
+  logs text COMPRESSION lz4 COLLATE "C" NOT NULL,
+  size int_unsigned NOT NULL,
+  sealed boolenum NOT NULL,
   last_update bigint NOT NULL,
 
-  CONSTRAINT pk_container_log PRIMARY KEY (container_uuid)
+  CONSTRAINT pk_container_log PRIMARY KEY (container_uuid, chunk_start)
 );
+
+CREATE INDEX idx_container_log_last_update ON container_log (last_update);
+COMMENT ON INDEX idx_container_log_last_update IS 'Filter for deleting old container logs';
 
 CREATE TABLE container_mount (
   container_uuid bytea16 NOT NULL,

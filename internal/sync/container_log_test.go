@@ -35,6 +35,13 @@ var nopLogger = logging.NewLogger(zap.NewNop().Sugar(), time.Second)
 func newMockDB(t *testing.T) (*kdatabase.DB, sqlmock.Sqlmock) {
 	t.Helper()
 
+	return newMockDBWithDriver(t, database.MySQL)
+}
+
+// newMockDBWithDriver is like newMockDB, but for the given database driver.
+func newMockDBWithDriver(t *testing.T, driverName string) (*kdatabase.DB, sqlmock.Sqlmock) {
+	t.Helper()
+
 	cfg := &database.Config{}
 	if err := defaults.Set(cfg); err != nil {
 		t.Fatal(err)
@@ -48,7 +55,7 @@ func newMockDB(t *testing.T) (*kdatabase.DB, sqlmock.Sqlmock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	mocked := sqlx.NewDb(conn, database.MySQL)
+	mocked := sqlx.NewDb(conn, driverName)
 	mocked.Mapper = db.Mapper
 	_ = db.Close()
 	db.DB.DB = mocked
@@ -59,18 +66,30 @@ func newMockDB(t *testing.T) (*kdatabase.DB, sqlmock.Sqlmock) {
 // TestAppendLogsToSealedChunk checks that appending to a sealed chunk, which
 // leaves the row unchanged, is reported instead of silently dropping the logs.
 func TestAppendLogsToSealedChunk(t *testing.T) {
-	db, mock := newMockDB(t)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`INSERT INTO "container_log"`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectRollback()
-
-	err := appendLogs(context.Background(), db, []schema.ContainerLog{{Logs: "lost\n", Size: 5}})
-	if !errors.Is(err, errChunkSealed) {
-		t.Errorf("appendLogs() = %v, want %v", err, errChunkSealed)
+	tests := []struct {
+		driverName string
+		upsert     string
+	}{
+		{database.MySQL, `ON DUPLICATE KEY UPDATE`},
+		{database.PostgreSQL, `ON CONFLICT .* WHERE "container_log"."sealed" = 'n'`},
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Error(err)
+
+	for _, tt := range tests {
+		t.Run(tt.driverName, func(t *testing.T) {
+			db, mock := newMockDBWithDriver(t, tt.driverName)
+
+			mock.ExpectBegin()
+			mock.ExpectExec(`INSERT INTO "container_log" .* ` + tt.upsert).WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectRollback()
+
+			err := appendLogs(context.Background(), db, []schema.ContainerLog{{Logs: "lost\n", Size: 5}})
+			if !errors.Is(err, errChunkSealed) {
+				t.Errorf("appendLogs() = %v, want %v", err, errChunkSealed)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 }
 

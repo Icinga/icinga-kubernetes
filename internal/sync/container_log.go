@@ -360,7 +360,7 @@ func (cls *containerLogSync) syncContainerLogs(ctx context.Context, body io.Read
 // continues in a new chunk right after the last one, as warmupContainerLogs
 // does for all containers on startup.
 func (cls *containerLogSync) resume(ctx context.Context) error {
-	seal := cls.db.Rebind(sealStmt + ` AND "container_uuid" = ?`)
+	seal := cls.db.Rebind(sealStmt(cls.db.DriverName()) + ` AND "container_uuid" = ?`)
 	if _, err := cls.db.ExecContext(ctx, seal, cls.chunk.ContainerUuid); err != nil {
 		return database.CantPerformQuery(err, seal)
 	}
@@ -389,7 +389,7 @@ func (cls *containerLogSync) seal(ctx context.Context, chunks []types.UnixMilli)
 		return nil
 	}
 
-	query, args, err := sqlx.In(sealStmt+` AND "container_uuid" = ? AND "chunk_start" IN (?)`, cls.chunk.ContainerUuid, chunks)
+	query, args, err := sqlx.In(sealStmt(cls.db.DriverName())+` AND "container_uuid" = ? AND "chunk_start" IN (?)`, cls.chunk.ContainerUuid, chunks)
 	if err != nil {
 		return err
 	}
@@ -402,18 +402,39 @@ func (cls *containerLogSync) seal(ctx context.Context, chunks []types.UnixMilli)
 	return nil
 }
 
-// appendLogsStmt inserts a log chunk or appends to it if it already exists.
-// Sealed chunks are compressed and therefore never appended to.
-const appendLogsStmt = `INSERT INTO "container_log"
+// appendLogsStmt returns the statement that inserts a log chunk or appends to
+// it if it already exists. Sealed chunks are never appended to, as they are
+// compressed on MySQL.
+func appendLogsStmt(driverName string) string {
+	const insert = `INSERT INTO "container_log"
 	("container_uuid", "chunk_start", "pod_uuid", "logs", "size", "sealed", "last_update")
-	VALUES (:container_uuid, :chunk_start, :pod_uuid, :logs, :size, :sealed, :last_update)
+	VALUES (:container_uuid, :chunk_start, :pod_uuid, :logs, :size, :sealed, :last_update)`
+
+	if driverName == database.PostgreSQL {
+		return insert + `
+	ON CONFLICT ("container_uuid", "chunk_start") DO UPDATE SET
+	"logs" = "container_log"."logs" || EXCLUDED."logs",
+	"size" = "container_log"."size" + EXCLUDED."size",
+	"last_update" = EXCLUDED."last_update"
+	WHERE "container_log"."sealed" = 'n'`
+	}
+
+	return insert + `
 	ON DUPLICATE KEY UPDATE
 	"logs" = IF("sealed" = 'n', CONCAT("logs", VALUES("logs")), "logs"),
 	"size" = IF("sealed" = 'n', "size" + VALUES("size"), "size"),
 	"last_update" = IF("sealed" = 'n', VALUES("last_update"), "last_update")`
+}
 
-// sealStmt compresses all open chunks.
-const sealStmt = `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed" = 'y' WHERE "sealed" = 'n'`
+// sealStmt returns the statement that seals all open chunks. On MySQL, it
+// compresses them. PostgreSQL compresses the logs column itself with lz4.
+func sealStmt(driverName string) string {
+	if driverName == database.PostgreSQL {
+		return `UPDATE "container_log" SET "sealed" = 'y' WHERE "sealed" = 'n'`
+	}
+
+	return `UPDATE "container_log" SET "logs" = COMPRESS("logs"), "sealed" = 'y' WHERE "sealed" = 'n'`
+}
 
 // errChunkSealed is returned if logs could not be appended to a sealed chunk.
 var errChunkSealed = errors.New("cannot append logs to a sealed chunk")
@@ -425,17 +446,19 @@ func appendLogs(ctx context.Context, db *kdatabase.DB, chunks []schema.Container
 		return nil
 	}
 
+	stmt := appendLogsStmt(db.DriverName())
+
 	return db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
 		for _, c := range chunks {
-			rs, err := tx.NamedExecContext(ctx, appendLogsStmt, c)
+			rs, err := tx.NamedExecContext(ctx, stmt, c)
 			if err != nil {
-				return database.CantPerformQuery(err, appendLogsStmt)
+				return database.CantPerformQuery(err, stmt)
 			}
 
 			// No row is affected if the chunk is sealed, e.g. by the warmup of
-			// another instance, as appendLogsStmt then leaves it unchanged.
+			// another instance, as the statement then leaves it unchanged.
 			if n, err := rs.RowsAffected(); err != nil {
-				return database.CantPerformQuery(err, appendLogsStmt)
+				return database.CantPerformQuery(err, stmt)
 			} else if n == 0 {
 				return errChunkSealed
 			}
@@ -780,7 +803,7 @@ func scheduleContainerLogSync(
 // database, so that they are never appended to again. Each sync continues after
 // them on its own, see resume.
 func warmupContainerLogs(ctx context.Context, db *kdatabase.DB) error {
-	stmt := db.Rebind(sealStmt + fmt.Sprintf(
+	stmt := db.Rebind(sealStmt(db.DriverName()) + fmt.Sprintf(
 		` AND "pod_uuid" IN (SELECT "uuid" FROM %q WHERE "cluster_uuid" = ?)`,
 		database.TableName(&schema.Pod{}),
 	))
