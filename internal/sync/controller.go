@@ -430,20 +430,26 @@ func (c *Controller) processNextChange(ctx context.Context, queue workqueue.Type
 // processChange processes a single change from the queue and sends the change
 // to the appropriate channel.
 func (c *Controller) processChange(ctx context.Context, change KChange, obj kmetav1.Object, exists bool) error {
-	// The store has priority over the queue, so an object the store no longer
-	// has is sent to the deletes channel. An explicit delete is sent there as
-	// well, with the queued UID, even if the store already holds a replacement
-	// with the same name. Checking the store alone would upsert the replacement
-	// instead and leave the row of the deleted object behind. The replacement
-	// is upserted by a change of its own. Every other change is an upsert and
-	// goes to the upserts channel.
-	if !exists || change.ChangeType() == KChangeDelete {
+	// A delete is sent to the deletes channel with the queued UID, even if the
+	// store already holds a replacement with the same name. Checking the store
+	// would upsert the replacement instead and leave the row of the deleted
+	// object behind. The replacement is upserted by a change of its own. An
+	// upsert whose object the store no longer has is dropped, as the informer
+	// reports every deletion with a delete of its own, and sending it as well
+	// would delete the object twice. Every other upsert goes to the upserts
+	// channel.
+	switch {
+	case change.ChangeType() == KChangeDelete:
 		select {
 		case c.deletes <- change.Uuid():
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	} else {
+	case !exists:
+		c.log.Debugw("Dropped upsert of object no longer in store", zap.Inline(change))
+
+		return nil
+	default:
 		entity := c.factory()
 		entity.Obtain(obj, cluster.ClusterUuidFromContext(ctx))
 

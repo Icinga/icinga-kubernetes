@@ -434,3 +434,45 @@ func TestControllerRunCanceled(t *testing.T) {
 		wait(t, errs)
 	})
 }
+
+// TestControllerUpsertGone checks that an upsert whose object the store no
+// longer has is dropped, as the explicit delete that follows it deletes the
+// object.
+func TestControllerUpsertGone(t *testing.T) {
+	informer := informers.NewSharedInformerFactory(fake.NewClientset(), 0).Core().V1().Pods().Informer()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	go informer.Run(ctx.Done())
+
+	if !cache.WaitForCacheSync(ctx.Done(), informer.HasSynced) {
+		t.Fatal("timed out waiting for cache sync")
+	}
+
+	c := NewController(nil, Informers{informer}, logging.NewLogger(zap.NewNop().Sugar(), time.Second), func() schema.Resource {
+		return &keyEntity{}
+	})
+
+	queue := workqueue.NewTypedRateLimitingQueue[KChange](workqueue.DefaultTypedControllerRateLimiter[KChange]())
+	defer queue.ShutDown()
+
+	gone := schema.EnsureUUID("9f1c6a4e-0e0a-4e2b-9a5f-000000000001")
+	queue.Add(NewKChange(KChangeUpsert, gone, "default/pod"))
+
+	errs := make(chan error, 1)
+	go func() { errs <- c.processNextChange(ctx, queue) }()
+
+	select {
+	case err := <-errs:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case id := <-c.deletes:
+		t.Fatalf("deleted %v, want the upsert dropped", id)
+	case e := <-c.upserts:
+		t.Fatalf("upserted %v, want the upsert dropped", e)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for processNextChange()")
+	}
+}
