@@ -1,6 +1,7 @@
 package kdatabase
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -18,6 +19,18 @@ import (
 func NewTestDB(t testing.TB) (*DB, sqlmock.Sqlmock) {
 	t.Helper()
 
+	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return newTestDBWithConn(t, conn, mock), mock
+}
+
+// newTestDBWithConn returns a MySQL DB that uses conn, the connection of mock.
+func newTestDBWithConn(t testing.TB, conn *sql.DB, mock sqlmock.Sqlmock) *DB {
+	t.Helper()
+
 	cfg := &database.Config{}
 
 	err := defaults.Set(cfg)
@@ -30,10 +43,6 @@ func NewTestDB(t testing.TB) (*DB, sqlmock.Sqlmock) {
 		t.Fatal(err)
 	}
 
-	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
-	if err != nil {
-		t.Fatal(err)
-	}
 	mock.MatchExpectationsInOrder(false)
 
 	t.Cleanup(func() {
@@ -52,5 +61,5 @@ func NewTestDB(t testing.TB) (*DB, sqlmock.Sqlmock) {
 	_ = db.Close()
 	db.DB.DB = mocked
 
-	return db, mock
+	return db
 }

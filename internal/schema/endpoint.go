@@ -147,8 +147,8 @@ func (e *EndpointSlice) Relations() []kdatabase.Relation {
 	fk := kdatabase.WithForeignKey("endpoint_slice_uuid")
 
 	return []kdatabase.Relation{
-		kdatabase.HasMany(e.Endpoints, fk),
-		kdatabase.HasMany(e.Labels, kdatabase.WithForeignKey("resource_uuid")),
-		kdatabase.HasMany(e.EndpointTargetRefs, fk),
+		kdatabase.HasMany(e.Endpoints, fk, kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(e.Labels, kdatabase.WithForeignKey("resource_uuid"), kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(e.EndpointTargetRefs, fk, kdatabase.WithReplaceOnUpsert()),
 	}
 }

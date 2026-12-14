@@ -2,17 +2,12 @@ package sync
 
 import (
 	"context"
-	"fmt"
-	"slices"
 
-	"github.com/icinga/icinga-go-library/backoff"
 	"github.com/icinga/icinga-go-library/database"
 	"github.com/icinga/icinga-go-library/logging"
-	"github.com/icinga/icinga-go-library/retry"
 	"github.com/icinga/icinga-go-library/types"
 	"github.com/icinga/icinga-kubernetes/internal/kdatabase"
 	"github.com/icinga/icinga-kubernetes/internal/schema"
-	"github.com/jmoiron/sqlx"
 	"go.uber.org/zap"
 	kcorev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -209,30 +204,13 @@ func (s *ServicePodSync) Run(ctx context.Context) error {
 func replaceServicePods(
 	ctx context.Context, db *kdatabase.DB, column string, id types.UUID, servicePods []schema.ServicePod,
 ) error {
-	deleteStmt := db.Rebind(fmt.Sprintf(`DELETE FROM %q WHERE %q = ?`, database.TableName(schema.ServicePod{}), column))
-	insertStmt, placeholders := db.BuildInsertStmt(schema.ServicePod{})
+	// ReplaceRows takes the table and the foreign key of the rows to replace
+	// from a relation, so build one for the column this call deletes by.
+	// Entities() converts the links into the rows to write.
+	rel := kdatabase.HasMany(servicePods, kdatabase.WithForeignKey(column))
+	stmt, placeholders := db.BuildInsertStmt(schema.ServicePod{})
 
-	return retry.WithBackoff(
-		ctx,
-		func(ctx context.Context) error {
-			return db.ExecTx(ctx, nil, func(ctx context.Context, tx *sqlx.Tx) error {
-				if _, err := tx.ExecContext(ctx, deleteStmt, id); err != nil {
-					return database.CantPerformQuery(err, deleteStmt)
-				}
-
-				for chunk := range slices.Chunk(servicePods, db.BatchSizeByPlaceholders(placeholders)) {
-					if _, err := tx.NamedExecContext(ctx, insertStmt, chunk); err != nil {
-						return database.CantPerformQuery(err, insertStmt)
-					}
-				}
-
-				return nil
-			})
-		},
-		retry.Retryable,
-		backoff.DefaultBackoff,
-		db.GetDefaultRetrySettings(),
-	)
+	return db.ReplaceRows(ctx, rel, []any{id}, rel.Entities(), stmt, placeholders)
 }
 
 func isSelectingService(service *kcorev1.Service) bool {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"net/http"
@@ -157,6 +158,13 @@ func main() {
 
 	if err := daemon.ApplySchema(context.Background(), db.DB, dbLog); err != nil {
 		logger.Fatalw("Cannot apply database schema", logging.Error(err))
+	}
+
+	if level, err := db.SetUpReplaceIsolation(context.Background()); err != nil {
+		dbLog.Warnw("Cannot check binary logging, replacing rows at the default isolation level", logging.Error(err))
+	} else if level == sql.LevelDefault {
+		dbLog.Warn("Statement-based binary logging rules out READ COMMITTED," +
+			" replacing rows at the default isolation level, which deadlocks more often")
 	}
 
 	if clusterName == "" {

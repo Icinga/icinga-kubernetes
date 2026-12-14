@@ -110,7 +110,9 @@ type PodPvc struct {
 }
 
 func (p PodPvc) ID() database.ID {
-	return compoundId{id: p.PodUuid.String() + p.VolumeName + p.ClaimName}
+	// Both names vary in length, so separate them with a character neither can
+	// hold. Otherwise two different rows can have the same ID.
+	return compoundId{id: p.PodUuid.String() + p.VolumeName + "/" + p.ClaimName}
 }
 
 func NewPodFactory(clientset *kubernetes.Clientset) *PodFactory {
@@ -399,15 +401,15 @@ func (p *Pod) Relations() []kdatabase.Relation {
 	fk := kdatabase.WithForeignKey("pod_uuid")
 
 	return []kdatabase.Relation{
-		kdatabase.HasMany(p.Conditions, fk),
+		kdatabase.HasMany(p.Conditions, fk, kdatabase.WithReplaceOnUpsert()),
 		kdatabase.HasMany(p.Containers, fk),
 		kdatabase.HasMany(p.InitContainers, fk),
 		kdatabase.HasMany(p.SidecarContainers, fk),
-		kdatabase.HasMany(p.Owners, fk),
-		kdatabase.HasMany(p.Labels, kdatabase.WithForeignKey("resource_uuid")),
-		kdatabase.HasMany(p.Annotations, kdatabase.WithForeignKey("resource_uuid")),
-		kdatabase.HasMany(p.Pvcs, fk),
-		kdatabase.HasMany(p.Volumes, fk),
+		kdatabase.HasMany(p.Owners, fk, kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(p.Labels, kdatabase.WithForeignKey("resource_uuid"), kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(p.Annotations, kdatabase.WithForeignKey("resource_uuid"), kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(p.Pvcs, fk, kdatabase.WithReplaceOnUpsert()),
+		kdatabase.HasMany(p.Volumes, fk, kdatabase.WithReplaceOnUpsert()),
 
 		// Delete-only relations.
 		kdatabase.HasMany([]Favorite(nil), kdatabase.WithForeignKey("resource_uuid")),
